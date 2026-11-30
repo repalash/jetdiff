@@ -35,6 +35,7 @@ export async function pickFolder() {
         const input = document.createElement('input')
         input.type = 'file'
         input.webkitdirectory = true
+        input.multiple = true
         input.onchange = () => {
             const files = [...input.files]
             if (!files.length) return reject(new Error('The folder has no files: the browser gives a page none of an empty folder'))
@@ -88,12 +89,16 @@ export class LocalFolder {
         this.saving = Promise.resolve()
     }
 
-    /** A snapshot from a webkitdirectory input's files (`webkitRelativePath`: the folder's name, then the path). */
+    /**
+     * A snapshot from a webkitdirectory input's files (`webkitRelativePath`: the folder's name, then the path); a
+     * browser that picks files, not a folder, gives no paths: the files picked are the folder then.
+     */
     static fromFiles(list) {
-        const name = list[0].webkitRelativePath.split('/')[0]
+        const picked = !list[0].webkitRelativePath
+        const name = picked ? 'Files picked' : list[0].webkitRelativePath.split('/')[0]
         const files = new Map()
         for (const f of list) {
-            const path = f.webkitRelativePath.split('/').slice(1).join('/')
+            const path = picked ? f.name : f.webkitRelativePath.split('/').slice(1).join('/')
             if (path) files.set(path, f)
         }
         const folder = new LocalFolder({files, name})

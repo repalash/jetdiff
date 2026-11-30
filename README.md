@@ -8,9 +8,9 @@
 
 jetdiff opens a GitHub pull request, a commit or a compare the way an IDE's diff shows it: a tree of the changed
 files, and whole files side by side with curved connectors between the changes. It also opens a branch, with all its
-files, to edit them and commit. It is a static web app with no
-server of its own: it talks to the GitHub API from the browser, and loads everything else (its libraries and fonts
-too) from the site itself. It runs in Chrome or Edge 89, Firefox 108, Safari 16.4 (iOS 16.4) or later; an older browser
+files, to edit them and commit, and a folder of the device, to edit its files or compare it with another. It is a
+static web app with no server of its own: it talks to the GitHub API from the browser, and loads everything else (its
+libraries and fonts too) from the site itself. It runs in Chrome or Edge 89, Firefox 108, Safari 16.4 (iOS 16.4) or later; an older browser
 gets a message saying so.
 
 ## Features
@@ -31,6 +31,8 @@ gets a message saying so.
 - **Quick edits**: edit the PR's files in place and commit them to its branch, with Amend and Undo.
 - **Branches**: open a branch with all its files, edit them or add new ones, and commit; a branch popup on the title
   bar, as in the IDE, opens, compares and makes branches.
+- **Local folders**: open a folder of the device to edit its files, saved to it as you type, each edit against the file
+  as first read; or compare two folders, as IntelliJ's Compare Directories does.
 - **Search Everywhere** (double Shift) for files, actions, settings, commits and pull requests.
 - **Go to Declaration** (⌘/Ctrl-click, ⌘B/Ctrl+B) in every language, and TypeScript's own declarations and hovers
   for TypeScript and JavaScript.
@@ -67,6 +69,7 @@ place:
 | `?branch=owner/repo/main&file=src/a.ts` | a branch, at a file (or a folder, open in the tree) |
 | `?repo=owner/repo` | a repository: its default branch (also `jetdiff.com/owner/repo`, and `owner/repo` on the start page) |
 | `jetdiff.com/owner/repo/pull/123` | a GitHub link with `github.com` replaced: pull requests (also `…/files/<sha1>..<sha2>`), commits, compares, and branches (`…/tree/<branch>[/<path>]`, `…/blob/<branch>/<path>`) |
+| `?folder=name` | a folder opened in this tab (`&with=other`: compared with another); elsewhere, the start page asks for it again (Local folders) |
 
 A GitHub tree or blob link does not say where the branch name ends and the path starts (`tree/feature/x/src`): as on
 GitHub, the branch is the longest one the path starts with (one request: the branches that start with its first part),
@@ -97,7 +100,8 @@ middle of the view once you scroll. Past a file's last difference, a tip at the 
 next file*: pressing again, with nothing else in between, opens the next file at its first difference (Shift+F7, the
 previous file at its last); on the last file it says *No more differences*. ⌃⇧→ and ⌃⇧← move between files on a Mac
 (Alt+Shift+→ and Alt+Shift+←, or Alt+→ and Alt+←, elsewhere, as in IntelliJ), V marks a file viewed, double Shift opens
-Search Everywhere (⌘/Ctrl+Shift+A its actions, ⌘/Ctrl+P its files), and ⌘/Ctrl with + − 0 sizes the editor font.
+Search Everywhere (⌘/Ctrl+Shift+A its actions, ⌘/Ctrl+P its files), ⌘/Ctrl with + − 0 sizes the editor font, and in a
+local folder ⌘S/Ctrl+S is Save All.
 
 The editors follow IntelliJ's keymap: its macOS keys on a Mac, its Windows/Linux keys elsewhere (the settings, the gear
 in the title bar, switch to VS Code's keys). In the read-only sides the editing keys do nothing.
@@ -176,6 +180,44 @@ branches of the repository (the first 1000), the default one first and starred, 
 has a submenu (→, or a click): Open, Compare with Current (the compare `branch...current`), Open Its Pull Request (when
 it has one), New Branch from Here. New Branch… makes the branch at the current head, and takes the edits along when
 asked (as a checkout does in the IDE), then opens it. The keys: ↑↓, Enter, → into a submenu, ← back, Escape.
+
+### Local folders
+
+**Open Folder…** (the start page, Search Everywhere, the project menu and the settings menu) shows a folder of the device
+as a branch shows: its files in the Project tree, folders closed and read as they open (Search Everywhere finds the
+files of the folders read so far), its README first. Its `.git` is left out (a note says the folder is a git repository:
+changes against the last commit are not built yet); `node_modules` and the files `.gitignore` names are not. A file
+shows on its own and is edited there, as in the IDE: once edited, it shows against the file as it was when first read
+in this tab, side by side or unified as set. Text and binary files, images, files not in UTF-8 or with mixed line endings
+(read-only, said), and Go to Declaration (TypeScript's service, and the declarations in the files read) work as in a
+branch. Nothing is uploaded: the files stay on the device.
+
+Edits are saved to the folder as typing pauses (a second), when the file is left, when the page is hidden, and with
+**Save All** (⌘S, Ctrl+S, or the Changes tab). The browser asks for permission to write at the first save; refused,
+the edits stay in the tab, a message and the Changes tab say so, and only Save All asks again. A save that fails says why and keeps the edit,
+and a file changed on the disk since it was read (by another program) is not overwritten: **Overwrite** writes it
+anyway. The Changes tab (the Commit tool window of a branch) lists the files edited here: **Rollback** puts the checked
+ones back as first read, on the disk too, and deletes a new file. **New File…** makes the file on the disk at once.
+Reload reads the folders read so far, and the files with no edit, from the disk again. The Shelf is not there for a
+folder yet. Leaving the page with an edit not saved asks first.
+
+**Compare with Folder…** (from a folder), or **Compare Folders…** on the start page (one folder, then the other: the
+browser asks for each after a click), reads both folders whole, `.git` left out, with progress and Stop, and shows the
+files that differ in the compare view, the first folder on the left: added, removed, and changed (sizes compared first,
+then contents). Files the same in both are not listed; a note gives their count. The two are read-only there, as they
+are on the disk (the edits of a read-only copy, below, are not in it); Reload compares them again.
+
+Which browsers:
+
+| Browser | A folder |
+| --- | --- |
+| Chrome and Edge on desktop, Chrome on Android | read and written in place (the File System Access API, `showDirectoryPicker`) |
+| Firefox, Safari, and every browser on iPhone and iPad | a read-only copy, read whole when opened (`<input type="file" webkitdirectory>`): edits stay in the tab, and **Download** saves the checked files (one as it is, several as a .zip); a pill and a note say so. A browser that picks files, not a folder, makes them a folder of their own |
+
+Nothing of a folder is stored: no folder handle (a list of recent folders would keep them, and is to be decided), no edit,
+no Viewed mark. A folder's link (`?folder=name`) therefore opens it only in the tab that opened it, where Back and
+Forward show it again as it was, edits too; after a reload, or from elsewhere, the start page says to open it again,
+with Open Folder… (or Compare Folders…). Opening a folder needs no network, so it works offline.
 
 ### Edits
 
