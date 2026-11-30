@@ -65,6 +65,7 @@ place:
 | `?compare=owner/repo/main...feature` | a compare from where `feature` branched off `main`; with `..`, the two tips directly |
 | `?branch=owner/repo/feature/x` | a branch, with all its files (the name is the rest of the path, slashes too) |
 | `?branch=owner/repo/main&file=src/a.ts` | a branch, at a file (or a folder, open in the tree) |
+| `?repo=owner/repo` | a repository: its default branch (also `jetdiff.com/owner/repo`, and `owner/repo` on the start page) |
 | `jetdiff.com/owner/repo/pull/123` | a GitHub link with `github.com` replaced: pull requests (also `…/files/<sha1>..<sha2>`), commits, compares, and branches (`…/tree/<branch>[/<path>]`, `…/blob/<branch>/<path>`) |
 
 A GitHub tree or blob link does not say where the branch name ends and the path starts (`tree/feature/x/src`): as on
@@ -164,8 +165,9 @@ or Search Everywhere) asks for a path under the folder selected (folders in it a
 edit; it commits as an added file. Commit and Push commits to the branch, as for a pull request, and the branch shows
 at its new head. Opening a branch needs the network: offline, it opens only if it was opened on this device before.
 
-It is read-only when GitHub says the account cannot push to the repository (*read-only: no write access*); without a
-token, edits stay on the device and Commit asks for one. When GitHub refuses a push to a protected branch, the Commit
+Any branch can be edited: when GitHub says the account cannot push to the repository, the Commit tab says so and its
+Commit and Push is off, and the edits stay on the device (to shelve, copy or download); without a token, edits stay on
+the device and Commit asks for one. When GitHub refuses a push to a protected branch, the Commit
 tab says so with GitHub's words, and the edits stay.
 
 The **branch popup**, the branch chip in the title bar (of a pull request too: its head branch), or Branches… in Search

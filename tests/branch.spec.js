@@ -121,6 +121,19 @@ test('a GitHub tree or blob path opens the branch it names, the longest that mat
     await expect(page.locator('#land-error')).toContainText('repalash/threepipe has no branch that v0.6.0/src starts with')
 })
 
+test('a repository\'s own link, or owner/repo on the start page, opens its default branch', async ({page}) => {
+    fakeBranch(page.github, {name: 'dev'})
+    await page.goto('./repalash/threepipe')
+    await shown(page)
+    await expect(page.locator('#branch')).toHaveText('dev')
+    expect(new URL(page.url()).searchParams.get('branch')).toBe('repalash/threepipe/dev')
+    await page.goto('./')
+    await page.locator('#open-input').fill('repalash/threepipe')
+    await page.locator('#open-form button').click()
+    await shown(page)
+    await expect(page.locator('#branch')).toHaveText('dev')
+})
+
 test('New File makes a file under the folder selected, which commits as added', async ({page}) => {
     const {github} = page
     fakeBranch(github)
@@ -234,22 +247,27 @@ test('a branch GitHub lists in part: its folders are read as they open, and a li
     await expect(page.locator('#view-file .view-lines')).toContainText('describe')
 })
 
-test('read-only: without write access the files say so, and a push GitHub refuses on a protected branch says why', async ({page}) => {
+test('without write access the files can be edited, and Commit says why it cannot push', async ({page}) => {
     const {github} = page
     const b = fakeBranch(github, {push: false})
     await page.goto(`./?branch=repalash/threepipe/${BRANCH}&file=src/index.ts`)
     await shown(page)
-    await expect(page.locator('#file-head .tag-ro')).toHaveText('read-only: no write access')
-    await expect(page.locator('#btn-edit')).toBeHidden()
-    await page.locator('#btn-new-file').click()
-    await expect(page.locator('#toasts')).toContainText('You have no write access to repalash/threepipe')
-    await page.locator('#strip-commit').click()
-    await expect(page.locator('#cmt-tree')).toContainText('You have no write access to repalash/threepipe')
+    await expect(page.locator('#file-head .tag-ro')).toHaveCount(0)
+    await page.locator('#btn-edit').click()
+    await page.locator('.sbs-right .view-line').first().click()
+    await page.keyboard.type('x')
+    await page.locator('#btn-commit').click()
+    await page.locator('#cmt-msg').fill('m')
+    await expect(page.locator('#cmt-note')).toContainText('You have no write access to repalash/threepipe')
+    await expect(page.locator('#cmt-go')).toBeDisabled()
+    await expect.poll(async () => Object.keys((await storedEdits(page))?.files || {})).toEqual(['src/index.ts'])
+})
 
-    b.push = true
-    b.protect = true
+test('a push GitHub refuses on a protected branch says why, and the edits stay', async ({page}) => {
+    const {github} = page
+    fakeBranch(github, {push: true, protect: true})
     github.handlers.unshift(({method}) => method === 'PATCH' && {status: 422, body: {message: `Protected branch update failed for refs/heads/${BRANCH}.`}})
-    await page.reload()
+    await page.goto(`./?branch=repalash/threepipe/${BRANCH}&file=src/index.ts`)
     await shown(page)
     await expect(page.locator('#state-pill')).toHaveText('Protected')
     await page.locator('#btn-edit').click()

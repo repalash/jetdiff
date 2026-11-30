@@ -454,6 +454,9 @@ export function parseTarget(input) {
         const spec = m[4].split('/').map((p) => { try { return decodeURIComponent(p) } catch { return p } }).join('/')
         return {type: 'branch', owner: m[1], repo: m[2], spec, kind: m[3].toLowerCase()}
     }
+    // a repository: its default branch, as GitHub shows it
+    m = s.match(/github\.com\/([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/i) || s.match(/^([\w.-]+)\/([\w.-]+)$/)
+    if (m && OWNER.test(m[1]) && REPO.test(m[2])) return {type: 'branch', owner: m[1], repo: m[2], kind: 'repo'}
     m = s.match(/^([\w.-]+)\/([\w.-]+)(?:#|\/pull\/|\/)(\d+)$/)
     if (m) return {type: 'pr', owner: m[1], repo: m[2], number: +m[3]}
     return null
@@ -466,6 +469,7 @@ export function targetToParams(t) {
         if (t.commit) p.set('commit', t.commit)
     } else if (t.type === 'commit') p.set('commit', `${t.owner}/${t.repo}/${t.sha}`)
     else if (t.type === 'compare') p.set('compare', `${t.owner}/${t.repo}/${t.base}${compareDots(t)}${t.head}`)
+    else if (t.kind === 'repo') p.set('repo', `${t.owner}/${t.repo}`)
     else if (t.type === 'branch') p.set(t.spec ? t.kind : 'branch', `${t.owner}/${t.repo}/${t.spec || t.branch}`)
     return p
 }
@@ -529,6 +533,11 @@ export function paramsToTarget(params) {
         const [owner, repo, spec] = repoPath(v) || []
         return spec ? {type: 'branch', owner, repo, spec, kind} : null
     }
+    const r = params.get('repo')
+    if (r) {
+        const [owner, repo, rest] = repoPath(r) || []
+        return owner && !rest ? {type: 'branch', owner, repo, kind: 'repo'} : null
+    }
     return null
 }
 
@@ -548,6 +557,7 @@ export function targetParamsError(params) {
     for (const kind of ['tree', 'blob']) {
         if (params.get(kind)) return `?${kind}=${params.get(kind)} is not a GitHub path: it takes owner/repo/branch${kind === 'tree' ? '[/folder]' : '/file'}`
     }
+    if (params.get('repo')) return `?repo=${params.get('repo')} is not a repository: it takes owner/repo`
     return ''
 }
 

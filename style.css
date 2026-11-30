@@ -544,6 +544,7 @@ a.btn { text-decoration: none; }
 }
 #cmt-msg:focus { border-color: var(--accent); }
 .cmt-err { color: #ff8a80; font-size: 12px; overflow-wrap: anywhere; }
+.cmt-note { font-size: 12px; overflow-wrap: anywhere; }
 .cmt-actions { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .cmt-actions .btn { height: 28px; font-size: 12.5px; }
 .cmt-actions .btn:disabled { opacity: .45; cursor: default; filter: none; }

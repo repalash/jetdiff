@@ -399,6 +399,7 @@ function addRecent(target, title) {
 }
 function labelForTarget(t) {
     if (t.type === 'pr') return prKey(t)
+    if (t.kind === 'repo') return repoName(t)
     if (t.type === 'branch') return t.spec ? `${repoName(t)}/${t.kind}/${t.spec}` : `${repoName(t)}:${t.branch}`
     if (t.type === 'commit') return `${repoName(t)}@${short(t.sha)}`
     return `${repoName(t)} ${t.base}${compareDots(t)}${t.head}`
@@ -447,7 +448,7 @@ function showLanding(error = null, retry = null) {
                         <input id="open-input" placeholder="https://github.com/owner/repo/pull/123" autocomplete="off" spellcheck="false" autofocus>
                         <button class="btn btn-primary" type="submit">Open</button>
                     </form>
-                    <p class="dim small">Also takes <code>owner/repo#123</code>, commit URLs, compare URLs (<code>…/compare/main...feature</code>) and branch URLs (<code>…/tree/main</code>).</p>
+                    <p class="dim small">Also takes <code>owner/repo#123</code>, <code>owner/repo</code> (its default branch), commit URLs, compare URLs (<code>…/compare/main...feature</code>) and branch URLs (<code>…/tree/main</code>).</p>
                     ${error ? `<div class="land-error" id="land-error">${failureHtml(esc(error.title), error, !!retry)}</div>` : ''}
                     <div class="land-examples"><span class="dim small">Try an example</span>${EXAMPLES.map(([pr, lang]) => {
                         const [owner, repo, number] = pr.split('/')
@@ -659,7 +660,7 @@ async function route(force = false) {
             : targetParamsError(params)
         return showLanding(why ? {title: 'This link opens nothing', message: why} : null)
     }
-    if (target.spec) return openSpec(target)
+    if (target.spec || target.kind === 'repo') return openSpec(target)
     const file = params.get('file')
     const key = targetToParams(target).toString()
     if (!force && state.cs && state.key === key) {
@@ -670,12 +671,20 @@ async function route(force = false) {
     await openTarget(target, file)
 }
 
-/** A GitHub tree or blob path (`target.spec`): the branch it names opens, at the path, in place of the link. */
+/**
+ * A GitHub tree or blob path (`target.spec`): the branch it names opens, at the path, in place of the link; a repository
+ * (`kind` 'repo'), its default branch.
+ */
 async function openSpec(target) {
     let r
     try {
-        r = await resolveBranchSpec(target.owner, target.repo, target.spec)
+        r = target.kind === 'repo' ? {branch: (await getRepo(target.owner, target.repo)).default_branch}
+            : await resolveBranchSpec(target.owner, target.repo, target.spec)
     } catch (e) {
+        if (target.kind === 'repo' && e.status === 404) {
+            return showLanding({title: `Could not open ${repoName(target)}`, message: `GitHub has no repository ${repoName(target)}, or it is private${
+                getToken() ? ' and the token has no access to it' : ': sign in or add a GitHub token'}`, detail: e.detail})
+        }
         return showLanding({title: `Could not open ${labelForTarget(target)}`, message: e.message || String(e), detail: e.detail}, () => route(true))
     }
     if (!r) {
@@ -985,6 +994,7 @@ function buildShell() {
                         <textarea id="cmt-msg" placeholder="Commit Message" spellcheck="true"></textarea>
                         <button class="cmt-who" id="cmt-who" title="Commit Options: author and committer"></button>
                         <div class="cmt-err" id="cmt-err" hidden></div>
+                        <div class="cmt-note dim" id="cmt-note" hidden></div>
                         <div class="cmt-actions">
                             <button class="btn btn-primary" id="cmt-go">Commit and Push</button>
                             <span class="cmt-to dim" id="cmt-to"></span>
@@ -2057,7 +2067,6 @@ function readOnlyTag(f, c) {
     const tag = (why, title) => `<span class="tag tag-ro" title="${esc(title)}">read-only: ${esc(why)}</span>`
     if (c.readOnly && canEdit(f)) return tag(c.readOnly, 'An edit would change the rest of the file too')
     if (!isBranch(state.cs)) return ''
-    if (state.cs.branch.canPush === false) return tag('no write access', editBlocked())
     if (f.mode && !REGULAR.has(f.mode)) return tag(f.mode === '120000' ? 'symbolic link' : 'not a regular file', 'A commit would replace it with a file')
     return ''
 }
@@ -2741,11 +2750,15 @@ function editBlocked() {
     const pr = state.cs?.pr
     if (!state.editKey) return 'Only the full changes of an open pull request can be edited and committed.'
     if (pr && pr.state !== 'open') return 'Only the files of an open pull request can be edited'
-    if (state.cs?.branch?.canPush === false) return `You have no write access to ${whereName(state.editWhere)}: GitHub would refuse a push`
     return null
 }
 
 const canEditPr = () => !editBlocked()
+
+/** Why the edits can be made but not pushed (GitHub said the account has no write access), else null. */
+const pushBlocked = () => state.editKey && state.cs?.branch?.canPush === false
+    ? `You have no write access to ${whereName(state.editWhere)}: GitHub would refuse a push. Your edits stay on this device: shelve, copy or download them.`
+    : null
 
 function canEdit(f = currentFile()) {
     return !!(f && canEditPr() && f.status !== 'removed' && !isImagePath(f.path) && (!f.mode || REGULAR.has(f.mode)))
@@ -3487,7 +3500,10 @@ function renderCommitPanel(tree = true) {
     const msg = $('#cmt-msg').value.trim()
     // an amend with no files can still change the message
     const headMsg = headCommitMessage()
-    $('#cmt-go').disabled = state.committing || !state.ready || !canEditPr() || !msg
+    const noPush = pushBlocked()
+    $('#cmt-note').hidden = !noPush
+    $('#cmt-note').textContent = noPush || ''
+    $('#cmt-go').disabled = state.committing || !state.ready || !canEditPr() || !!noPush || !msg
         || (!included.length && !(amend && headMsg !== null && msg !== headMsg.trim()))
     $('#cmt-go').textContent = state.committing ? 'Pushing…' : amend ? 'Amend and Push' : 'Commit and Push'
 }
