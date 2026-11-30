@@ -224,14 +224,17 @@ export class SideBySideViewer {
         if (this.one || this.highlight === 'none' || !(this.targets.L || this.targets.R)) return []
         const lh = this.lineHeight, H = this.canvas.clientHeight
         const sL = this.left.getScrollTop(), sR = this.right.getScrollTop()
+        // a change's first line, or the boundary between lines of a change that has none on this side; one before the
+        // first line on the first line, as the boundary there is the canvas's edge
+        const at = (a, b, scroll) => (b > a || a === 0 ? a * lh + lh / 2 : a * lh) - scroll
         const out = []
         this.changes.forEach((c, i) => {
             if (this.targets.R) {
-                const y = c.l1 > c.l0 ? c.l0 * lh - sL + lh / 2 : c.l0 * lh - sL
+                const y = at(c.l0, c.l1, sL)
                 if (y > -lh && y < H + lh) out.push({i, to: 'R', x: this.numW + ARROW / 2 + 2, y})
             }
             if (this.targets.L) {
-                const y = c.r1 > c.r0 ? c.r0 * lh - sR + lh / 2 : c.r0 * lh - sR
+                const y = at(c.r0, c.r1, sR)
                 if (y > -lh && y < H + lh) out.push({i, to: 'L', x: this.numW + this.curveW - ARROW / 2 - 2, y})
             }
         })
