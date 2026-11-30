@@ -46,6 +46,30 @@ export async function pickFolder() {
     })
 }
 
+/**
+ * What was dropped on the page (a drop event's `dataTransfer`, read while the event runs): {folders: [LocalFolder], files:
+ * [File]}. A folder is writable where the browser hands out its handle (getAsFileSystemHandle: Chrome, Edge), else a
+ * read-only copy read whole (webkitGetAsEntry).
+ */
+export async function droppedItems(dt) {
+    const items = [...dt.items].filter((i) => i.kind === 'file')
+    // each item can be read only while the drop event runs: both asked for now, awaited after
+    const handles = items.map((i) => (canWriteFolders() ? i.getAsFileSystemHandle?.() : null))
+    const entries = items.map((i) => i.webkitGetAsEntry?.())
+    const files = items.map((i) => i.getAsFile())
+    const out = {folders: [], files: []}
+    for (let k = 0; k < items.length; k++) {
+        const handle = await handles[k]?.catch(() => null)
+        if (handle?.kind === 'directory') out.folders.push(new LocalFolder({handle}))
+        else if (!handle && entries[k]?.isDirectory) out.folders.push(await LocalFolder.fromEntry(entries[k]))
+        else if (files[k]) out.files.push(files[k])
+    }
+    return out
+}
+
+const readEntries = (reader) => new Promise((resolve, reject) => reader.readEntries(resolve, reject))
+const entryFile = (entry) => new Promise((resolve, reject) => entry.file(resolve, reject))
+
 /** Why a read or a write failed, in plain words. */
 function failure(e, folder) {
     const why = {
@@ -104,6 +128,30 @@ export class LocalFolder {
         const folder = new LocalFolder({files, name})
         // .git is kept out of every listing, once known to be there
         for (const p of [...files.keys()]) if (p.split('/').some(isGitEntry)) files.delete(p)
+        return folder
+    }
+
+    /** A read-only copy of a dropped folder (a FileSystemDirectoryEntry), its files read whole, .git left out. */
+    static async fromEntry(root) {
+        const files = new Map()
+        let git = false
+        const visit = async (dir, pre) => {
+            const reader = dir.createReader()
+            // readEntries gives a folder's entries a batch at a time, then an empty one
+            for (let batch; (batch = await readEntries(reader)).length;) {
+                for (const e of batch) {
+                    if (isGitEntry(e.name)) {
+                        if (!pre) git = true
+                        continue
+                    }
+                    if (e.isDirectory) await visit(e, pre + e.name + '/')
+                    else files.set(pre + e.name, await entryFile(e))
+                }
+            }
+        }
+        await visit(root, '')
+        const folder = new LocalFolder({files, name: root.name})
+        folder.git = git
         return folder
     }
 

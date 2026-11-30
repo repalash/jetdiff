@@ -57,7 +57,9 @@ gets a message saying so.
 
 ## Use
 
-Open `?pr=owner/repo/123`, or paste a pull request, commit, compare or branch URL on the start page. Links keep their
+Open `?pr=owner/repo/123`, or paste any GitHub link on the start page: a repository, a branch or folder, a file, a pull
+request, a commit or a compare (`owner/repo` and `owner/repo#123` too). Typing there, Tab (or →) takes the completion
+shown, as a browser's address bar does: `https://github.com/`, then the repositories opened before. Links keep their
 place:
 
 | URL | Shows |
@@ -198,8 +200,8 @@ asked (as a checkout does in the IDE), then opens it. The keys: ↑↓, Enter, �
 
 ### Local folders
 
-**Open Folder…** (the start page, Search Everywhere, the project menu and the settings menu) shows a folder of the device
-as a branch shows: its files in the Project tree, folders closed and read as they open (Search Everywhere finds the
+**Open Folder…** (the start page, Search Everywhere, the project menu and the settings menu), or a folder dropped on the
+page, shows a folder of the device as a branch shows: its files in the Project tree, folders closed and read as they open (Search Everywhere finds the
 files of the folders read so far), its README first. Its `.git` is left out (a note says the folder is a git repository:
 changes against the last commit are not built yet); `node_modules` and the files `.gitignore` names are not. A file
 shows on its own and is edited there, as in the IDE: once edited, it shows against the file as it was when first read
@@ -216,8 +218,8 @@ ones back as first read, on the disk too, and deletes a new file. **New File…*
 Reload reads the folders read so far, and the files with no edit, from the disk again. The Shelf is not there for a
 folder yet. Leaving the page with an edit not saved asks first.
 
-**Compare with Folder…** (from a folder), or **Compare Folders…** on the start page (one folder, then the other: the
-browser asks for each after a click), reads both folders whole, `.git` left out, with progress and Stop, and shows the
+**Compare with Folder…** (from a folder), **Compare Folders…** on the start page (one folder, then the other: the
+browser asks for each after a click), or two folders dropped on the page together (the first on the left), reads both folders whole, `.git` left out, with progress and Stop, and shows the
 files that differ in the compare view, the first folder on the left: added, removed, and changed (sizes compared first,
 then contents, a few files at a time). Each folder's edits count: a writable folder's are saved first, and a read-only
 copy's are compared as they are in the tab. Files the same in both are not listed; a note gives their count. Reload

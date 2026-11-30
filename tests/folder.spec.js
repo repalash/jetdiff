@@ -31,6 +31,19 @@ async function willPick(page, ...names) {
     }, names)
 }
 
+/** Drops the folders `names` of the private file system on the page, as Chrome hands them out (getAsFileSystemHandle). */
+async function dropFolders(page, ...names) {
+    await page.evaluate(async (names) => {
+        const root = await navigator.storage.getDirectory()
+        const handles = await Promise.all(names.map((n) => root.getDirectoryHandle(n)))
+        const items = handles.map((h) => ({kind: 'file', getAsFileSystemHandle: async () => h, webkitGetAsEntry: () => null, getAsFile: () => null}))
+        // a page cannot make a DataTransfer of folders: the event carries one as the browser's would read
+        const drop = new Event('drop', {cancelable: true})
+        Object.defineProperty(drop, 'dataTransfer', {value: {items}})
+        window.dispatchEvent(drop)
+    }, names)
+}
+
 /** The text of `p` in the private file system's folder `name`, or null. */
 const diskText = (page, name, p) => page.evaluate(async ([name, p]) => {
     let d = await (await navigator.storage.getDirectory()).getDirectoryHandle(name)
@@ -501,6 +514,27 @@ test.describe('without the File System Access API', () => {
         await context.addInitScript(() => { delete window.showDirectoryPicker; delete Window.prototype.showDirectoryPicker })
     })
 
+    test('a folder dropped opens read-only, read whole, .git left out', async ({page}) => {
+        await page.goto('./')
+        await page.evaluate(() => {
+            // a FileSystemDirectoryEntry as Firefox and Safari hand one out: entries a batch at a time, then none
+            const dir = (name, children) => ({name, isDirectory: true, createReader: () => {
+                let done = false
+                return {readEntries: (ok) => { ok(done ? [] : children); done = true }}
+            }})
+            const file = (name, text) => ({name, isDirectory: false, file: (ok) => ok(new File([text], name))})
+            const root = dir('copy', [file('README.md', '# Copy\n'), dir('src', [file('a.ts', 'export const a = 1\n')]), dir('.git', [file('HEAD', 'ref\n')])])
+            const drop = new Event('drop', {cancelable: true})
+            Object.defineProperty(drop, 'dataTransfer', {value: {items: [{kind: 'file', webkitGetAsEntry: () => root, getAsFile: () => null}]}})
+            window.dispatchEvent(drop)
+        })
+        await expect(page.locator('#state-pill')).toHaveText('Read-only')
+        await expect(page.locator('#notes')).toContainText('copy is a git repository')
+        await dirRow(page, 'src').click()
+        await expect(row(page, 'src/a.ts')).toBeVisible()
+        await expect(page.locator('#tree .tr-dir .tn:text-is(".git")')).toHaveCount(0)
+    })
+
     test('a folder opens read-only, all its files at once: edits are downloaded, and leaving with edits not downloaded asks first', async ({page}) => {
         const dir = diskFolder('copy', {'README.md': '# Copy\n', 'src/a.ts': 'export const a = 1\n', 'src/b.ts': 'export const b = 2\n', '.git/HEAD': 'ref\n'})
         await page.goto('./')
@@ -597,8 +631,56 @@ test.describe('without the File System Access API', () => {
     })
 })
 
+test('a folder dropped on the page opens, and two dropped together are compared, the first on the left', async ({page}) => {
+    await page.goto('./')
+    await makeFolder(page, 'demo', PROJECT)
+    await makeFolder(page, 'left', MERGE.left)
+    await makeFolder(page, 'right', MERGE.right)
+    await dropFolders(page, 'demo')
+    await expect(page.locator('#view-md')).toContainText('A local folder.')
+    await row(page, 'notes.txt').click()
+    await typeInFile(page, ' and more')
+    await expect.poll(() => diskText(page, 'demo', 'notes.txt')).toBe('one and more\ntwo\nthree\n')
+    await dropFolders(page, 'left', 'right')
+    await expect(page.locator('#title')).toHaveText('Compare left with right')
+    await expect(row(page, 'only-right.txt')).toHaveClass(/st-added/)
+})
+
+test('dropping three folders, or a file that is no offline pack, says what a drop does', async ({page}) => {
+    await page.goto('./')
+    for (const n of ['a', 'b', 'c']) await makeFolder(page, n, {'x.txt': n})
+    await dropFolders(page, 'a', 'b', 'c')
+    await expect(page.locator('#toasts')).toContainText('3 folders dropped: drop one to open it, or two to compare them')
+    await page.evaluate(() => {
+        const file = new File(['hi'], 'notes.txt')
+        const drop = new Event('drop', {cancelable: true})
+        Object.defineProperty(drop, 'dataTransfer', {value: {items: [{kind: 'file', getAsFileSystemHandle: async () => null, webkitGetAsEntry: () => null, getAsFile: () => file}]}})
+        window.dispatchEvent(drop)
+    })
+    await expect(page.locator('#toasts')).toContainText('Drop a folder to open it, two folders to compare them')
+    await expect(page.locator('#landing')).toBeVisible()
+})
+
 test.describe('offline', () => {
     test.use({serviceWorkers: 'allow'})
+
+    test('two folders dropped with no network are compared, and an arrow applies a change, saved to the folder', async ({page, context}) => {
+        await page.goto('./')
+        await page.waitForFunction(() => navigator.serviceWorker.controller)
+        await context.unrouteAll({behavior: 'ignoreErrors'})
+        await context.route('**', (route) => route.abort('internetdisconnected'))
+        await context.setOffline(true)
+        await page.reload()
+        await makeFolder(page, 'left', MERGE.left)
+        await makeFolder(page, 'right', MERGE.right)
+        await dropFolders(page, 'left', 'right')
+        await expect(page.locator('#title')).toHaveText('Compare left with right')
+        await row(page, 'app.ts').click()
+        await expect(page.locator('#view-sbs')).toHaveClass(/active/)
+        await expect(page.locator('#diff-count')).toHaveText('2 differences')
+        await clickArrow(page, 'R', 0)
+        await expect.poll(() => diskText(page, 'right', 'app.ts')).toBe('const a = 1\nconst b = 2\nkeep\nconst c = 30\n')
+    })
 
     test('a folder opens, and saves, with no network', async ({page, context}) => {
         await page.goto('./')

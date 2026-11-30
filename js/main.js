@@ -22,7 +22,7 @@ import {APPLY_LEFT, APPLY_RIGHT, BACK, DECLARATION, DEFAULT_KEYMAP, FORWARD, isA
 import {attachGoTo, chooseDeclaration, choosing, nameAt} from './goto.js'
 import {familyOf, findDeclarations} from './declarations.js'
 import {addRoot, dropRoot, registerHover, TS_LANGUAGES, tsDefinitions} from './typescript.js'
-import {canWriteFolders, compareFolders, pickFolder} from './folder.js'
+import {canWriteFolders, compareFolders, droppedItems, pickFolder} from './folder.js'
 import {changeEdit, DiffArrows, other, pushEdits, selectedChanges} from './apply.js'
 import {baseName, esc, firstLine, githubUrl, plural, shortSha as short} from './util.js'
 
@@ -446,6 +446,41 @@ const EXAMPLES = [
  * The start page; `error` {title, message}: why a link's pull request, commit or compare did not open, with Retry
  * running `retry` when given.
  */
+const GITHUB = 'https://github.com/'
+
+/**
+ * Inline completion in the start page's link field, as a browser's address bar does: what is typed is completed to
+ * https://github.com/ (or github.com/), and past it to the repositories of `recent`, the rest selected; typing goes on over
+ * it, and Tab or → takes it.
+ */
+function completeLinks(input, recent) {
+    const repos = [...new Set(recent.map((r) => paramsToTarget(new URLSearchParams(r.key))).filter((t) => t?.owner).map((t) => `${t.owner}/${t.repo}`))]
+    const completion = (typed) => {
+        const low = typed.toLowerCase()
+        for (const base of [GITHUB, 'github.com/']) {
+            if (base.startsWith(low)) return base
+            if (!low.startsWith(base)) continue
+            const repo = repos.find((r) => (base + r).toLowerCase().startsWith(low) && (base + r).length > typed.length)
+            return repo ? base + repo : null
+        }
+        return null
+    }
+    input.addEventListener('input', (e) => {
+        // only typing: a deletion or a paste is left as it is
+        if (e.inputType !== 'insertText' || input.selectionEnd !== input.value.length) return
+        const typed = input.value, full = completion(typed)
+        if (!full || full.length === typed.length) return
+        input.value = typed + full.slice(typed.length)
+        input.setSelectionRange(typed.length, full.length)
+    })
+    input.addEventListener('keydown', (e) => {
+        const completed = input.selectionStart < input.selectionEnd && input.selectionEnd === input.value.length
+        if (!completed || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || !['Tab', 'ArrowRight', 'End'].includes(e.key)) return
+        e.preventDefault()
+        input.setSelectionRange(input.value.length, input.value.length)
+    })
+}
+
 function showLanding(error = null, retry = null) {
     document.title = TITLE
     $('#app').hidden = true
@@ -462,14 +497,17 @@ function showLanding(error = null, retry = null) {
             <div class="land-hero">
                 <div class="land-main">
                     <p class="land-pitch">Code changes in an IDE-style side-by-side diff.</p>
-                    <p class="dim">Open a pull request, a commit or a compare from GitHub: a tree of the changed files, whole files
-                    with highlighting, the commits, the conversation and quick edits; or a branch, to edit its files and commit; or a
-                    folder of this device, to edit its files or compare it with another. On any device, online or offline.</p>
+                    <p class="dim">Open anything of GitHub's: a repository or a branch, to browse and edit its files and commit; a pull
+                    request, a commit or a compare, with a tree of the changed files, whole files with highlighting, the commits and the
+                    conversation. Or a folder of this device, to edit its files, or two to compare and merge. On any device, online or
+                    offline.</p>
                     <form id="open-form" class="land-form">
-                        <input id="open-input" placeholder="https://github.com/owner/repo/pull/123" autocomplete="off" spellcheck="false" autofocus>
+                        <input id="open-input" placeholder="A GitHub link: repository, branch, pull request, commit…" autocomplete="off" spellcheck="false" autofocus aria-label="A GitHub link">
                         <button class="btn btn-primary" type="submit">Open</button>
                     </form>
-                    <p class="dim small">Also takes <code>owner/repo#123</code>, <code>owner/repo</code> (its default branch), commit URLs, compare URLs (<code>…/compare/main...feature</code>) and branch URLs (<code>…/tree/main</code>).</p>
+                    <p class="dim small">Any github.com link to a repository, a branch or folder (<code>…/tree/main</code>), a file, a
+                    pull request, a commit or a compare (<code>…/compare/main...feature</code>); or <code>owner/repo</code>,
+                    <code>owner/repo#123</code>. Tab completes <code>https://github.com/</code> and repositories opened before.</p>
                     ${error ? `<div class="land-error" id="land-error">${failureHtml(esc(error.title), error, !!retry && (error.retryLabel || true))}</div>` : ''}
                     <div class="land-local">
                         <div class="land-row">
@@ -477,8 +515,8 @@ function showLanding(error = null, retry = null) {
                             <button class="btn btn-ghost" id="land-compare">${icons.sideBySide} Compare Folders…</button>
                         </div>
                         <p class="dim small" id="land-folder-mode">${canWriteFolders()
-                            ? 'A folder of this device: edit its files, saved to it as you type, or compare two folders. Nothing is uploaded.'
-                            : 'This browser opens a folder read-only (it cannot write to one: no File System Access API, as in Firefox, Safari and every browser on iPhone): edit its files here and download them, or compare two folders. Nothing is uploaded.'}</p>
+                            ? 'A folder of this device: edit its files, saved to it as you type, or compare and merge two folders. You can also drop folders on this page. Nothing is uploaded: the browser may call it an upload, but the files stay on this device.'
+                            : 'This browser opens a folder read-only (it cannot write to one: no File System Access API, as in Firefox, Safari and every browser on iPhone): edit its files here and download them, or compare two folders. You can also drop folders on this page. Nothing is uploaded: the browser calls it an upload, but the files stay on this device.'}</p>
                     </div>
                     <div class="land-examples"><span class="dim small">Try an example</span>${EXAMPLES.map(([pr, lang]) => {
                         const [owner, repo, number] = pr.split('/')
@@ -514,9 +552,10 @@ function showLanding(error = null, retry = null) {
     $('#open-form').onsubmit = (e) => {
         e.preventDefault()
         const t = parseTarget($('#open-input').value)
-        if (!t) return toast('Paste a GitHub pull request, commit, compare or branch URL', 'error')
+        if (!t) return toast('Paste a GitHub link: a repository, branch, file, pull request, commit or compare', 'error')
         navigate(t)
     }
+    completeLinks($('#open-input'), rec)
     if (retry) onRetry($('#land-error'), retry)
     $('#land-token').onclick = tokenDialog
     if (!getToken()) authConfig().then((cfg) => {
@@ -2918,12 +2957,37 @@ document.addEventListener('click', (e) => {
     go(a.getAttribute('href'))
 })
 
-window.addEventListener('dragover', (e) => { if ([...(e.dataTransfer?.items || [])].some((i) => i.kind === 'file')) e.preventDefault() })
-window.addEventListener('drop', (e) => {
-    const files = [...(e.dataTransfer?.files || [])].filter((f) => /\.zip$/i.test(f.name))
-    if (!files.length) return
+// Dropped on the page: a folder opens, two are compared (the first on the left), as Open Folder… and Compare Folders… do;
+// .zip files are offline packs. The browser would otherwise open what is dropped in place of the page.
+const dragsFiles = (e) => [...(e.dataTransfer?.items || [])].some((i) => i.kind === 'file')
+let dragDepth = 0
+window.addEventListener('dragenter', (e) => {
+    if (!dragsFiles(e)) return
+    dragDepth++
+    document.body.classList.add('jd-drop')
+})
+window.addEventListener('dragleave', () => {
+    if (dragDepth && !--dragDepth) document.body.classList.remove('jd-drop')
+})
+window.addEventListener('dragover', (e) => { if (dragsFiles(e)) e.preventDefault() })
+window.addEventListener('drop', async (e) => {
+    dragDepth = 0
+    document.body.classList.remove('jd-drop')
+    if (!dragsFiles(e)) return
     e.preventDefault()
-    loadPacks(files)
+    let dropped
+    try {
+        dropped = await droppedItems(e.dataTransfer)
+    } catch (err) {
+        return toast(`Could not read what was dropped: ${errorText(err)}`, 'error', 8000)
+    }
+    const folders = await Promise.all(dropped.folders.map(knownFolder))
+    const packs = dropped.files.filter((f) => /\.zip$/i.test(f.name))
+    if (folders.length === 1) openLocalFolder(folders[0])
+    else if (folders.length === 2) runCompare(folders[0], folders[1])
+    else if (folders.length) toast(`${folders.length} folders dropped: drop one to open it, or two to compare them`, 'error', 6000)
+    else if (packs.length) loadPacks(packs)
+    else toast('Drop a folder to open it, two folders to compare them, or an offline pack (.zip) to import it', 'info', 6000)
 })
 
 /** Why the edits shown cannot be committed here, else null. */
@@ -4132,7 +4196,11 @@ async function pickFolderOrSay() {
 /** Open Folder…: asks for a folder of this device and shows it. */
 async function openFolderDialog() {
     const folder = await pickFolderOrSay()
-    if (!folder) return
+    if (folder) openLocalFolder(folder)
+}
+
+/** Shows the folder `folder`, picked or dropped, in its Project tree. */
+async function openLocalFolder(folder) {
     let cs
     try {
         cs = await folderChangeSet(folder)

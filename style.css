@@ -106,6 +106,12 @@ button { font: inherit; color: inherit; }
 
 .side { display: flex; flex-direction: column; min-width: 0; width: 300px; flex-shrink: 0; background: var(--bg); }
 body.side-hidden .side, body.side-hidden .splitter { display: none; }
+/* files dragged over the page (main.js): where they go */
+body.jd-drop::after {
+    content: 'Drop a folder to open it, two folders to compare them, or an offline pack (.zip)'; position: fixed; inset: 12px;
+    z-index: 1000; display: grid; place-items: center; padding: 24px; text-align: center; font-size: 17px; color: var(--fg-strong);
+    border: 2px dashed var(--accent); border-radius: 12px; background: color-mix(in srgb, var(--bg) 85%, transparent); pointer-events: none;
+}
 .side-head { display: flex; align-items: center; height: 38px; padding: 0 6px 0 8px; flex-shrink: 0; }
 .side-title {
     display: flex; align-items: center; gap: 4px; min-width: 0; border: 0; background: none; cursor: pointer;
