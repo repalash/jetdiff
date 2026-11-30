@@ -1,5 +1,5 @@
 import {
-    accountIdentity, answerSnapshot, authConfig, commitFiles, compareDots, getFileContent, getGitCommit, getPullHead, getTimeline, getViewer, moveBranch, getToken, signedIn, signIn, signOut, takeSignInToken, getViewedStates, GitHubError, loadChangeSet,
+    accountIdentity, answerSnapshot, authConfig, branchHead, commitFiles, compareDots, getFileContent, getGitCommit, getPullHead, getTimeline, getTreeFiles, getViewer, moveBranch, getToken, signedIn, signIn, signOut, takeSignInToken, getViewedStates, GitHubError, loadChangeSet, resolveBranchSpec,
     httpsUrl, otherSite, PACK_ANSWER, paramsToTarget, RATE_LIMITED, parseTarget, listPullRequests, searchCode, searchMyPullRequests, setFileViewed, setSnapshot, setToken, snapshotInfo, snapshotName, snapshotRepos,
     snapshotToAsk, targetParamsError, targetToParams, TIMELINE_MAX,
 } from './github.js'
@@ -27,19 +27,31 @@ const $ = (s, el = document) => el.querySelector(s)
 const cap = (s) => s[0].toUpperCase() + s.slice(1)
 const filesLabel = (paths) => paths.length === 1 ? paths[0] : paths.length + ' files'
 const repoName = (r) => `${r.owner}/${r.repo}`
+/** A path in a URL: each part encoded, the slashes kept. */
+const urlPath = (p) => p.split('/').map(encodeURIComponent).join('/')
+const dirName = (p) => p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : ''
 const prKey = (t, n = t.number) => `${t.owner}/${t.repo}#${n}`
+/** What keeps the open tabs from one load to the next: a pull request, or a branch. */
+const viewKey = (t) => t.type === 'branch' ? `${t.owner}/${t.repo}:${t.branch}` : prKey(t)
 const prHref = (r, n) => `?pr=${r.owner}/${r.repo}/${n}`
 const prState = (pr) => pr.merged_at ? 'merged' : pr.draft ? 'draft' : pr.state
 /** A PR's full changes, not one of its commits or a range of them. */
 const fullPr = (cs) => !!cs?.pr && !cs.commit && !cs.range
+/** A branch with all its files (`cs.branch`), not changes. */
+const isBranch = (cs) => !!cs?.branch
+/** Edits show, and commit, on a PR's full changes and on a branch. */
+const editsShown = (cs) => fullPr(cs) || isBranch(cs)
 /**
- * The branch the view's edits go to: {owner, repo, branch}, a PR's head (in another repository for a fork); null for a
- * commit or a compare, or a PR whose head repository is gone.
+ * The branch the view's edits go to: {owner, repo, branch}, a PR's head (in another repository for a fork) or the branch
+ * shown; null for a commit or a compare, or a PR whose head repository is gone.
  */
 function editWhereOf(cs) {
+    if (cs?.branch) return {owner: cs.owner, repo: cs.repo, branch: cs.branch.name}
     const head = cs?.pr?.head
     return head?.repo ? {owner: head.repo.owner.login, repo: head.repo.name, branch: head.ref} : null
 }
+// a file git writes back as it was read (not a symbolic link)
+const REGULAR = new Set(['100644', '100755'])
 /** Edits are stored per branch, shared by every view of it: 'owner/repo:branch'. */
 const editKeyOf = (w) => `${w.owner}/${w.repo}:${w.branch}`
 const whereName = (w) => `${w.owner}/${w.repo}`
@@ -284,6 +296,7 @@ async function removeDeviceData() {
 function removeEdits() {
     clearTimeout(saveTimer)
     state.edits = new Map()
+    state.added = new Set()
     state.editsBase = new Map()
     try { localStorage.removeItem('jd.edits') } catch { /* no storage */ }
     renderEdits()
@@ -330,6 +343,7 @@ function addRecent(target, title) {
 }
 function labelForTarget(t) {
     if (t.type === 'pr') return prKey(t)
+    if (t.type === 'branch') return t.spec ? `${repoName(t)}/${t.kind}/${t.spec}` : `${repoName(t)}:${t.branch}`
     if (t.type === 'commit') return `${repoName(t)}@${short(t.sha)}`
     return `${repoName(t)} ${t.base}${compareDots(t)}${t.head}`
 }
@@ -376,7 +390,7 @@ function showLanding(error = null, retry = null) {
                         <input id="open-input" placeholder="https://github.com/owner/repo/pull/123" autocomplete="off" spellcheck="false" autofocus>
                         <button class="btn btn-primary" type="submit">Open</button>
                     </form>
-                    <p class="dim small">Also takes <code>owner/repo#123</code>, commit URLs and compare URLs (<code>…/compare/main...feature</code>).</p>
+                    <p class="dim small">Also takes <code>owner/repo#123</code>, commit URLs, compare URLs (<code>…/compare/main...feature</code>) and branch URLs (<code>…/tree/main</code>).</p>
                     ${error ? `<div class="land-error" id="land-error">${failureHtml(esc(error.title), error, !!retry)}</div>` : ''}
                     <div class="land-examples"><span class="dim small">Try an example</span>${EXAMPLES.map(([pr, lang]) => {
                         const [owner, repo, number] = pr.split('/')
@@ -412,7 +426,7 @@ function showLanding(error = null, retry = null) {
     $('#open-form').onsubmit = (e) => {
         e.preventDefault()
         const t = parseTarget($('#open-input').value)
-        if (!t) return toast('Paste a GitHub pull request, commit or compare URL', 'error')
+        if (!t) return toast('Paste a GitHub pull request, commit, compare or branch URL', 'error')
         navigate(t)
     }
     if (retry) onRetry($('#land-error'), retry)
@@ -482,6 +496,7 @@ const state = {
     fileLoadId: 0,
     tree: null,
     edits: new Map(), // path -> edited text of the branch's head, not committed yet (empty off a PR's full changes)
+    added: new Set(), // the paths of the edits that are new files
     where: null, // the branch of the view shown, whose Shelf shows (editWhereOf)
     editWhere: null, // the branch whose edits show, null when not on a PR's full changes; kept while a load attaches the next
     editKey: null, // its key in storage (editKeyOf)
@@ -519,7 +534,7 @@ function navigate(target, file) {
     const p = targetToParams(target)
     if (file) p.set('file', file)
     // the tabs belong to the pull request: another one opens with its own
-    if (prKey(target) === state.lastPr) withTabs(p)
+    if (viewKey(target) === state.lastPr) withTabs(p)
     go('?' + p.toString())
 }
 
@@ -583,10 +598,11 @@ async function route(force = false) {
         if (path) dropParam('path')
         // only a path is said back: a link made up to show other words there shows none
         if (!/^\/\S{0,200}$/.test(path || '')) path = null
-        const why = path ?`${location.host}${path} is not a pull request, commit or compare: a GitHub link with github.com replaced by ${location.host} opens one, as in ${location.host}/owner/repo/pull/123`
+        const why = path ?`${location.host}${path} is not a pull request, commit, compare or branch: a GitHub link with github.com replaced by ${location.host} opens one, as in ${location.host}/owner/repo/pull/123`
             : targetParamsError(params)
         return showLanding(why ? {title: 'This link opens nothing', message: why} : null)
     }
+    if (target.spec) return openSpec(target)
     const file = params.get('file')
     const key = targetToParams(target).toString()
     if (!force && state.cs && state.key === key) {
@@ -595,6 +611,24 @@ async function route(force = false) {
     }
     state.key = key
     await openTarget(target, file)
+}
+
+/** A GitHub tree or blob path (`target.spec`): the branch it names opens, at the path, in place of the link. */
+async function openSpec(target) {
+    let r
+    try {
+        r = await resolveBranchSpec(target.owner, target.repo, target.spec)
+    } catch (e) {
+        return showLanding({title: `Could not open ${labelForTarget(target)}`, message: e.message || String(e), detail: e.detail}, () => route(true))
+    }
+    if (!r) {
+        return showLanding({title: 'This link opens nothing', message: `${repoName(target)} has no branch that ${target.spec} starts with: `
+            + `jetdiff opens a branch from a GitHub ${target.kind} link (not a tag or a commit yet)`})
+    }
+    const p = targetToParams({type: 'branch', owner: target.owner, repo: target.repo, branch: r.branch})
+    if (r.path) p.set('file', r.path)
+    history.replaceState(null, '', '?' + p)
+    return route(true)
 }
 
 async function openTarget(target, file) {
@@ -635,7 +669,7 @@ async function openTarget(target, file) {
         $('#timeline-host').innerHTML = ''
     }
     state.tree.clear()
-    $('#tree').innerHTML = '<div class="tree-msg dim">Loading changes…</div>'
+    $('#tree').innerHTML = `<div class="tree-msg dim">Loading ${target.type === 'branch' ? 'files' : 'changes'}…</div>`
     showMessage('')
     let cs
     try {
@@ -644,42 +678,53 @@ async function openTarget(target, file) {
         if (id !== state.loadId) return
         setLoading(false)
         console.error(e)
-        return showLanding({title: `Could not open ${labelForTarget(target)}`, message: e.message || String(e), detail: e.detail}, reloadTarget)
+        // a branch is not downloaded for offline use: the service worker has it only if it was opened before
+        const offline = target.type === 'branch' && (e.network || e.stalled || e.status === 503)
+            ? ' Offline, a branch opens only if it was opened on this device before: Download for offline saves pull requests, not branches.' : ''
+        return showLanding({title: `Could not open ${labelForTarget(target)}`, message: (e.message || String(e)) + offline, detail: e.detail}, reloadTarget)
     }
     if (id !== state.loadId) return
     // the change set is shown with its edits only: until then, a commit would put edits made on the previous head
     // onto this one
     const where = editWhereOf(cs)
-    const key = where && fullPr(cs) ? editKeyOf(where) : null
-    const edits = await attachEdits(where, key, cs.headSha, id, signal)
-    if (!edits) return
+    const key = where && editsShown(cs) ? editKeyOf(where) : null
+    const attached = await attachEdits(where, key, cs.headSha, id, signal)
+    if (!attached) return
     state.cs = cs
     state.where = where
     state.editWhere = key ? where : null
     state.editKey = key
     state.editHead = key ? cs.headSha : null
-    state.edits = edits
-    state.editsBase = new Map(edits)
+    state.edits = attached.edits
+    state.added = attached.added
+    state.editsBase = new Map(attached.edits)
     state.ready = true
     if (key && $('#cmt-amend')?.checked) loadHeadMessage().then(() => renderCommitPanel(false))
-    const pk = prKey(target)
+    const pk = viewKey(target)
     let tab = state.tab
     if (state.lastPr !== pk) {
         state.lastPr = pk
         state.cmtExcluded = new Set()
         tab = tabsFromUrl()
     }
+    setTreeFiles()
     renderEdits()
     changeSetNotices(cs)
-    addRecent(target, cs.title)
-    document.title = `${cs.title} · ${labelForTarget(target)}`
+    addRecent(target, isBranch(cs) ? cs.branch.subject : cs.title)
+    document.title = isBranch(cs) ? `${cs.branch.name} · ${repoName(target)}` : `${cs.title} · ${labelForTarget(target)}`
     renderHeader()
     if (tab === 'timeline' && !$('#tab-timeline').hidden) openTimeline()
     else setTab(tab === 'log' && !$('#tab-log').hidden ? 'log' : 'changes')
-    state.tree.setFiles(cs.files)
-    state.order = state.tree.order
+    if (isBranch(cs)) {
+        state.viewed = new Set()
+        renderViewed()
+        if (file) return openPath(file)
+        // as GitHub shows a repository: its README
+        const readme = state.order.findIndex((f) => /^readme(\.|$)/i.test(f.path))
+        return readme >= 0 ? openFileAt(readme, false) : showNoFile()
+    }
     loadViewed(signal)
-    if (!cs.files.length) {
+    if (!state.order.length) {
         setLoading(false)
         updateToolbar()
         return showMessage('No changed files')
@@ -689,11 +734,92 @@ async function openTarget(target, file) {
     await openFileAt(start >= 0 ? start : 0, false)
 }
 
+/**
+ * The files the tree shows: the change set's, and the files edited here that it does not list (a new file; a file a pull
+ * request does not change; in a branch, a file of a folder not read yet).
+ */
+function viewFiles() {
+    const cs = state.cs
+    if (!state.editKey) return cs.files
+    const listed = new Set(cs.files.map((f) => f.path))
+    const extra = [...state.edits.keys()].filter((p) => !listed.has(p)).sort().map((path) => {
+        const created = state.added.has(path)
+        return {path, status: created ? 'added' : isBranch(cs) ? '' : 'modified', additions: null, deletions: null, created}
+    })
+    return extra.length ? [...cs.files, ...extra] : cs.files
+}
+
+/** Shows the view's files in the tree; the file open stays, or goes when it is not among them any more. */
+function setTreeFiles() {
+    const cs = state.cs
+    const open = currentFile()?.path
+    const files = viewFiles()
+    state.treeExtra = files.slice(cs.files.length).map((f) => `${f.status}:${f.path}`).join('\n')
+    state.tree.setFiles(files, isBranch(cs) ? {project: true, lazy: (cs.lazyDirs || []).map((d) => d.path), label: cs.repo} : {})
+    state.order = state.tree.order
+    state.index = open ? state.order.findIndex((f) => f.path === open) : -1
+    if (!open || state.index >= 0 || state.shelfShown) return
+    if (!isBranch(cs) && state.order.length) openFileAt(0, false)
+    else showNoFile()
+}
+
+/** What shows with no file open: in a branch, where to find one; else no changed files. */
+function showNoFile() {
+    state.fileLoadId++
+    state.index = -1
+    state.editableFile = false
+    state.plain = false
+    setLoading(false)
+    applyEditable()
+    const br = state.cs?.branch
+    $('#file-pos').textContent = ''
+    $('#st-lang').innerHTML = ''
+    $('#st-stat').innerHTML = ''
+    if (br) $('#tab-label').textContent = br.name
+    showMessage(br ? `Choose a file of <b>${esc(br.name)}</b> in the Project tree${canEditPr() ? `, or make one with New File (${icons.newFile})` : ''}`
+        : 'No changed files')
+}
+
+/** Opens a file of the branch by its path, reading the folders above it not read yet; a folder opens in the tree. */
+async function openPath(path, push = false) {
+    const cs = state.cs
+    for (;;) {
+        const i = state.order.findIndex((f) => f.path === path)
+        if (i >= 0) return openFileAt(i, push)
+        const d = cs.lazyDirs?.find((x) => path === x.path || path.startsWith(x.path + '/'))
+        if (!d || !await loadFolder(d.path) || state.cs !== cs) break
+    }
+    if (state.cs !== cs) return
+    if (state.tree.hasDir(path)) state.tree.selectDir(path)
+    else addNote(`${path} is not in ${cs.branch.name}: no file or folder has this path.`)
+    showNoFile()
+}
+
+/** Reads the folder `path` of a branch whose tree GitHub listed in part; true once it is in the tree. */
+async function loadFolder(path) {
+    const cs = state.cs, d = cs?.lazyDirs?.find((x) => x.path === path)
+    if (!d) return false
+    try {
+        const {files, dirs} = await getTreeFiles(cs.owner, cs.repo, d.sha, path)
+        if (state.cs !== cs) return false
+        cs.files.push(...files)
+        cs.lazyDirs = [...cs.lazyDirs.filter((x) => x !== d), ...dirs]
+        setTreeFiles()
+        return true
+    } catch (e) {
+        if (state.cs !== cs) return false
+        state.tree.folderFailed(path)
+        toast(`Could not read the folder ${path}: ${errorText(e)}`, 'error', 8000)
+        return false
+    }
+}
+
 /** What the change set leaves out or could not read: notes over the view, until closed or the next load. */
 function changeSetNotices(cs) {
     const base = cs.pr?.base.ref
     const n = cs.incomplete, c = cs.commitsIncomplete
     state.notes = [
+        cs.lazyDirs && `${cs.branch.name} has too many files for GitHub to list at once: its folders are read as they open, and Search Everywhere finds the files of the folders read so far.`,
         cs.noMergeBase && `GitHub did not give the merge base: the diff is against the tip of ${base}, not where the pull request branched off, so it can show changes made on ${base} since.`,
         n && (n.total ? `Showing ${n.shown} of ${n.total} changed files: GitHub lists at most ${n.limit}.`
             : `The list of files may be incomplete: GitHub lists at most ${n.limit}.`),
@@ -737,7 +863,7 @@ function buildShell() {
         <header class="titlebar">
             <button class="tb-btn only-mobile" id="btn-drawer" title="Changed files">${icons.menu}</button>
             <a class="proj" id="proj" href="./" title="Open another pull request"><span class="proj-badge" id="proj-badge"></span><span class="proj-name" id="proj-name"></span></a>
-            <span class="branch hide-mobile" id="branch"></span>
+            <button class="branch" id="branch" hidden></button>
             <span class="tb-title" id="title"></span>
             <span class="state-pill" id="state-pill"></span>
             <span class="spacer"></span>
@@ -773,6 +899,7 @@ function buildShell() {
                     <button class="tb-btn" id="btn-expand" title="Expand All">${icons.expand}</button>
                     <button class="tb-btn" id="btn-collapse" title="Collapse All">${icons.collapse}</button>
                     <button class="tb-btn" id="btn-reload" title="Reload">${icons.refresh}</button>
+                    <button class="tb-btn" id="btn-new-file" title="New File… in the folder selected" hidden>${icons.newFile}</button>
                     <span class="spacer"></span>
                     <span class="viewed-count" id="viewed-count" title="Files marked as viewed"></span>
                 </div>
@@ -837,8 +964,8 @@ function buildShell() {
                     <span class="file-pos" id="file-pos"></span>
                     <button class="tb-btn" id="btn-next-file" title="Next File (${FILE_KEYS[1]})">${icons.right}</button>
                     <span class="spacer"></span>
-                    <button class="btn btn-primary btn-commit" id="btn-commit" title="Commit the edits to the pull request's branch" hidden>${icons.commit}<span></span></button>
-                    <button class="tb-btn" id="btn-edit" title="Edit the pull request's files (then commit to its branch)" hidden>${icons.pencil}</button>
+                    <button class="btn btn-primary btn-commit" id="btn-commit" title="Commit the edits to the branch" hidden>${icons.commit}<span></span></button>
+                    <button class="tb-btn" id="btn-edit" hidden>${icons.pencil}</button>
                     <label class="viewed-toggle" title="Mark the file as viewed (V)"><input type="checkbox" id="chk-viewed"><span>Viewed</span></label>
                     <span class="diff-count" id="diff-count"></span>
                     <div class="seg seg-md" id="seg-md" hidden>
@@ -875,7 +1002,10 @@ function buildShell() {
         onSelect: (path) => { selectFile(path); if (mobileQuery.matches) { setTab('changes'); closeDrawer() } },
         onOpen: () => setTab('changes'),
         onToggleViewed: (path) => { const f = state.order.find((x) => x.path === path); if (f) toggleViewed(f, !state.viewed.has(path)) },
+        onOpenDir: (path) => loadFolder(path),
+        onContext: (e, at) => treeMenu(e, at),
     })
+    $('#btn-new-file').onclick = () => newFileDialog()
     $('#pr-commits').onclick = (e) => commitMenu(e.currentTarget)
     $('#notes').onclick = (e) => {
         const x = e.target.closest('.note-x')
@@ -1070,22 +1200,34 @@ const commitCount = (cs) => cs.commitsIncomplete ? `${cs.commits.length} of ${pl
 
 function renderHeader() {
     const {cs, target} = state
-    const pr = cs.pr
+    const pr = cs.pr, br = cs.branch
     const words = target.repo.replace(/[^a-zA-Z0-9]+/g, ' ').trim().split(' ')
     $('#proj-badge').textContent = words.slice(0, 2).map((w) => w[0]).join('').toUpperCase() || 'R'
     $('#proj-name').textContent = target.repo
     $('#proj').title = `${repoName(target)}: recent and other pull requests`
-    $('#branch').innerHTML = pr ? `${icons.branch}<span>${esc(pr.head.ref)}</span>` : ''
-    $('#branch').title = pr ? `${pr.head.label} → ${pr.base.label}` : ''
-    $('#title').innerHTML = pr ? `<span class="dim">#${esc(pr.number)}</span> ${esc(cs.title)}` : esc(cs.title)
-    $('#title').title = cs.title
+    const ref = pr ? pr.head.ref : br?.name
+    $('#branch').hidden = !ref
+    $('#branch').innerHTML = ref ? `${icons.branch}<span>${esc(ref)}</span>` : ''
+    $('#branch').title = pr ? `${pr.head.label} → ${pr.base.label}` : br ? `${repoName(target)}:${br.name}${br.protected ? ' (protected)' : ''}` : ''
+    $('#title').innerHTML = pr ? `<span class="dim">#${esc(pr.number)}</span> ${esc(cs.title)}`
+        : br ? `<span class="dim">${short(cs.headSha)}</span> ${esc(br.subject)}` : esc(cs.title)
+    $('#title').title = br ? `${br.name} is at ${short(cs.headSha)}: ${br.subject}` : cs.title
     const pill = $('#state-pill')
     if (pr) {
         const s = prState(pr)
         pill.textContent = cap(s)
         pill.className = `state-pill st-${s}`
+    } else if (br?.protected) {
+        pill.textContent = 'Protected'
+        pill.className = 'state-pill st-protected'
+        pill.title = 'A protected branch: its rules can refuse a push made here'
     } else pill.className = 'state-pill hidden'
+    document.body.classList.toggle('branch-view', !!br)
+    $('#strip-changes').title = br ? 'Project: the files of the branch' : 'Changes'
+    $('#strip-changes').innerHTML = br ? icons.folder : icons.changes
+    $('#btn-new-file').hidden = !br
     $('#btn-github').href = githubUrl(cs.htmlUrl) + (fullPr(cs) ? '/files' : '')
+    $('#btn-github').title = br ? 'Open the branch on GitHub' : pr ? 'Open the pull request on GitHub' : 'Open on GitHub'
     const range = cs.range && `${short(cs.range[0])}..${short(cs.range[1])}`
     if (cs.commits?.length) {
         state.log ??= new LogView($('#log-host'), {onOpen: openCommitSpec, onSelect: (html) => { $('#st-log-sel').innerHTML = html }})
@@ -1093,7 +1235,7 @@ function renderHeader() {
         state.log.setCommits(cs.commits, {owner: target.owner, repo: target.repo, selected: selectedCommit(target), headRef: pr?.head.ref,
             total: cs.commitsIncomplete?.total})
     }
-    state.sideTitle = range ? `Commits ${range}`
+    state.sideTitle = br ? 'Project' : range ? `Commits ${range}`
         : cs.commit ? `Commit ${short(cs.headSha)}` : `Changes Between ${short(cs.baseSha) || '∅'} and ${short(cs.headSha)}`
     $('#side').classList.toggle('is-pr', !!pr)
     renderSideHead()
@@ -1218,7 +1360,8 @@ function appMenu(anchor) {
 function openOnGitHubItems() {
     const f = currentFile(), cs = state.cs, t = state.target
     if (!f || !cs) return []
-    const blob = (sha, path) => () => window.open(`https://github.com/${t.owner}/${t.repo}/blob/${sha}/${path.split('/').map(encodeURIComponent).join('/')}`, '_blank', 'noopener')
+    const blob = (sha, path) => () => window.open(`https://github.com/${t.owner}/${t.repo}/blob/${urlPath(sha)}/${urlPath(path)}`, '_blank', 'noopener')
+    if (isBranch(cs)) return f.created ? [] : [{label: `${icons.external} Open on GitHub <span class="dim">${esc(cs.branch.name)}</span>`, action: blob(cs.branch.name, f.path)}]
     const items = []
     if (f.status !== 'removed') {
         items.push({label: `${icons.external} Open New Version on GitHub <span class="dim">${short(cs.headSha)}</span>`, action: blob(cs.headSha, f.path)})
@@ -1267,7 +1410,7 @@ async function setThemeId(id) {
         await applyTheme(state.monaco, theme)
         state.sbs?.draw()
         // the open file's models were tokenized with the old theme
-        if (isShown('file')) {
+        if (isShown('file') && !state.plain) {
             const at = state.fileEd.getPosition()
             showOutside({...state.outside, line: at.lineNumber, column: at.column})
         } else reopenFile(true)
@@ -1452,7 +1595,8 @@ async function toggleViewed(file, viewed) {
 
 function selectFile(path, push = true) {
     const i = state.order.findIndex((f) => f.path === path)
-    if (i >= 0) openFileAt(i, push)
+    if (i >= 0) return openFileAt(i, push)
+    if (isBranch(state.cs)) return openPath(path, push)
 }
 
 /** Opens the next (dir 1) or previous (-1) file; `land`: at its first difference (its last, going back), as a step does. */
@@ -1556,14 +1700,17 @@ async function openFileAt(i, push = true, keepScroll = false, land = 0) {
         p.set('file', f.path)
         history.replaceState(null, '', '?' + withTabs(p).toString())
     }
-    $('#tab-label').textContent = state.target.type === 'pr' ? `Diff for Pull Request #${state.target.number}` : `Changes: ${baseName(f.path)}`
+    const {cs} = state
+    const br = cs.branch
+    $('#tab-label').textContent = state.target.type === 'pr' ? `Diff for Pull Request #${state.target.number}` : br ? baseName(f.path) : `Changes: ${baseName(f.path)}`
     $('#tab-label').title = f.path
     $('#file-pos').textContent = `${i + 1}/${state.order.length} files`
     $('#st-lang').innerHTML = `${fileIcon(f.path)}<span>${esc(languageName(languageForPath(f.path)))}</span>`
-    $('#st-stat').innerHTML = `<span class="add">+${esc(f.additions ?? '?')}</span> <span class="del">−${esc(f.deletions ?? '?')}</span>`
+    $('#st-stat').innerHTML = br ? '' : `<span class="add">+${esc(f.additions ?? '?')}</span> <span class="del">−${esc(f.deletions ?? '?')}</span>`
 
     renderViewed()
     state.editableFile = false
+    state.plain = false
     state.tooLarge = false
     state.fileFailed = false
     state.mdHeld = false
@@ -1571,12 +1718,12 @@ async function openFileAt(i, push = true, keepScroll = false, land = 0) {
     updateToolbar()
     setLoading(true)
 
-    const {cs} = state
     const origPath = f.prevPath || f.path
     const {signal, joined} = fileLoad()
+    // a file made here is at no commit yet
     const loads = [
         f.status === 'added' ? {text: ''} : contentOf(cs.baseSha, origPath, signal),
-        f.status === 'removed' ? {text: ''} : contentOf(cs.headSha, f.path, signal),
+        f.status === 'removed' || f.created ? {text: ''} : contentOf(cs.headSha, f.path, signal),
     ]
     joined()
     let orig, mod
@@ -1593,20 +1740,30 @@ async function openFileAt(i, push = true, keepScroll = false, land = 0) {
 
     const added = f.status === 'added'
     state.fileText = orig.binary || mod.binary ? null : {path: f.path, old: orig.text, new: mod.text}
+    const editable = canEdit(f) && !mod.readOnly
+    const roTag = readOnlyTag(f, mod)
     const labels = {
-        left: `${icons.lock}<span class="sha">${added ? '∅' : short(cs.baseSha) || '∅'}</span><span class="path">${esc(origPath)}</span>`,
-        right: (added ? icons.lock : '')
+        left: `${icons.lock}<span class="sha">${added ? '∅' : short(cs.baseSha) || '∅'}</span><span class="path">${esc(origPath)}</span>`
+            + (br && !added ? `<span class="dim">${esc(br.name)}</span>` : ''),
+        right: br ? (editable ? '' : icons.lock) + '<span class="dim">Your version</span>' + (added ? '<span class="tag tag-add">new file</span>' : '')
+                + roTag + `<span class="head-tags">${headTagsHtml(f)}</span>`
+            : (added ? icons.lock : '')
             + `<span class="sha">${f.status === 'removed' ? 'Deleted' : short(cs.headSha)}</span>`
             + (fullPr(cs) ? '<span class="dim">Head of the pull request</span>' : '')
             + (f.prevPath ? `<span class="path">${esc(f.path)}</span>` : '')
             + (added ? '<span class="tag tag-add">new file</span>' : '')
-            + (mod.readOnly && canEdit(f) ? `<span class="tag tag-ro" title="An edit would change the rest of the file too">read-only: ${esc(mod.readOnly)}</span>` : '')
+            + roTag
             + `<span class="head-tags">${headTagsHtml(f)}</span>`,
     }
 
     if (orig.binary || mod.binary) {
         setLoading(false)
         return showBinary(f, orig, mod)
+    }
+    // a file of a branch with no edit shows on its own, as in the editor; editing it, or its edit, shows as a diff
+    if (br && !f.created && !state.edits.has(f.path) && !(editable && state.editing)) {
+        state.editableFile = editable
+        return showBranchFile(f, mod, id, keepScroll, roTag)
     }
 
     const monaco = state.monaco
@@ -1621,8 +1778,9 @@ async function openFileAt(i, push = true, keepScroll = false, land = 0) {
     const edited = state.editableFile && state.edits.has(f.path)
     const original = monaco.editor.createModel(orig.text, lang, uri('a'))
     const modified = monaco.editor.createModel(mod.text, lang, uri('b'))
-    // edits are compared with the model's own text: Monaco keeps a BOM aside and evens out mixed line endings
-    state.pristine = modelText(modified)
+    // edits are compared with the model's own text: Monaco keeps a BOM aside and evens out mixed line endings; a new
+    // file stays one, empty too
+    state.pristine = f.created ? null : modelText(modified)
     if (edited) modified.setValue(state.edits.get(f.path))
     state.models = [original, modified]
     if (TS_LANGUAGES.has(languageForPath(f.path))) {
@@ -1691,6 +1849,65 @@ async function openFileAt(i, push = true, keepScroll = false, land = 0) {
     prefetch(i + 1, signal)
 }
 
+/** Why a file shows read-only, as a tag; '' when it can be edited, or nothing here can be. */
+function readOnlyTag(f, c) {
+    const tag = (why, title) => `<span class="tag tag-ro" title="${esc(title)}">read-only: ${esc(why)}</span>`
+    if (c.readOnly && canEdit(f)) return tag(c.readOnly, 'An edit would change the rest of the file too')
+    if (!isBranch(state.cs)) return ''
+    if (state.cs.branch.canPush === false) return tag('no write access', editBlocked())
+    if (f.mode && !REGULAR.has(f.mode)) return tag(f.mode === '120000' ? 'symbolic link' : 'not a regular file', 'A commit would replace it with a file')
+    return ''
+}
+
+/** A file of a branch with no edit, on its own (its Markdown rendered when Preview is on). */
+async function showBranchFile(f, c, id, keepScroll, roTag) {
+    const {cs, monaco} = state
+    const t = state.target
+    const lang = languageForPath(f.path)
+    const head = `<span class="sbs-head-left">${state.editableFile ? '' : icons.lock}<span class="sha">${short(cs.headSha)}</span><span class="path">${esc(f.path)}</span>`
+        + `<span class="dim">${esc(cs.branch.name)}</span>${roTag}`
+        + `<a class="file-gh" href="${esc(`https://github.com/${t.owner}/${t.repo}/blob/${urlPath(cs.branch.name)}/${urlPath(f.path)}`)}" target="_blank" rel="noopener" title="Open on GitHub">${icons.external}</a></span>`
+    const old = [...state.models, ...state.shelfModels || []]
+    state.models = []
+    state.shelfModels = null
+    try {
+        state.plain = true
+        $('#seg-md').hidden = !isMarkdown(f.path)
+        if (mdPreviewOn(f)) {
+            $('#btn-md-preview').classList.add('on')
+            $('#btn-md-code').classList.remove('on')
+            if (state.unified) setDiffModels(state.unified, null)
+            await showMarkdownPreview(f, '', c.text, [], {right: head.replace('sbs-head-left', 'mdp-file')}, id, keepScroll, 0, true)
+        } else {
+            $('#btn-md-preview').classList.remove('on')
+            $('#btn-md-code').classList.add('on')
+            const monLang = await ensureLanguage(monaco, lang)
+            if (id !== state.fileLoadId) return
+            const ed = ensureFileEditor()
+            const top = keepScroll && isShown('file') ? ed.getScrollTop() : 0
+            const before = ed.getModel()
+            const uri = monaco.Uri.from({scheme: 'jd-o', authority: String(++outsideId), path: '/' + f.path})
+            const model = monaco.editor.createModel(c.text, monLang, uri)
+            if (TS_LANGUAGES.has(lang)) {
+                addRoot(uri, {owner: t.owner, repo: t.repo, ref: cs.headSha})
+                registerHover(monaco, monLang)
+            }
+            ed.setModel(model)
+            if (before) { dropRoot(monaco, before.uri); before.dispose() }
+            state.outside = {path: f.path, side: 'head', ref: cs.headSha, lang}
+            $('#file-head').innerHTML = head
+            showView('file')
+            ed.setScrollTop(top)
+        }
+    } finally {
+        old.forEach((m) => setTimeout(() => { dropRoot(monaco, m.uri); m.dispose() }, 0))
+    }
+    if (id !== state.fileLoadId) return
+    setLoading(false)
+    applyEditable()
+    updateToolbar()
+}
+
 function isMarkdown(path) {
     return /\.(md|markdown|mdx)$/i.test(path)
 }
@@ -1718,8 +1935,8 @@ function changedLines(lineChanges) {
 
 const sourceBlocks = (el) => [...el.querySelectorAll('[data-sl]')].map((e) => ({e, sl: +e.dataset.sl, el: +e.dataset.el}))
 
-/** False when the preview could not show (it then falls back to the code). */
-async function showMarkdownPreview(f, oldText, newText, lineChanges, labels, id, keepScroll, land) {
+/** False when the preview could not show (it then falls back to the code). `plain`: one version, rendered as it is. */
+async function showMarkdownPreview(f, oldText, newText, lineChanges, labels, id, keepScroll, land, plain = false) {
     const {cs, target: t} = state
     const L = changedLines(lineChanges)
     // `map` gives the source line of each rendered line
@@ -1733,16 +1950,16 @@ async function showMarkdownPreview(f, oldText, newText, lineChanges, labels, id,
         }
         return r
     }
-    const sides = f.status === 'removed' ? ['old'] : f.status !== 'added' && viewMode() === 'sbs' ? ['old', 'new'] : ['new']
+    const sides = plain ? ['new'] : f.status === 'removed' ? ['old'] : f.status !== 'added' && viewMode() === 'sbs' ? ['old', 'new'] : ['new']
     // a renamed, copied or changed file has removed text too
-    const both = f.status !== 'added' && f.status !== 'removed'
+    const both = !plain && f.status !== 'added' && f.status !== 'removed'
     const unified = sides.length === 1 && both
     const scroll = keepScroll ? $('#view-md .mdp-pane:last-child .mdp-body')?.scrollTop : 0
     let html, hidden
     try {
         ;[hidden, ...html] = await Promise.all([both ? hiddenChanges(oldText, newText, lineChanges) : 0, ...sides.map((s) => {
             const old = s === 'old'
-            const whole = old ? f.status === 'removed' : f.status === 'added'
+            const whole = plain || (old ? f.status === 'removed' : f.status === 'added')
             const src = whole ? {text: old ? oldText : newText, map: null} : richSource(oldText, newText, lineChanges, s, unified)
             return renderMarkdown(src.text, {
                 marks: !whole,
@@ -1760,7 +1977,7 @@ async function showMarkdownPreview(f, oldText, newText, lineChanges, labels, id,
     }
     if (id !== state.fileLoadId) return false
     const view = $('#view-md')
-    const legend = !both ? `<span class="mdp-legend">${f.status === 'added' ? 'New file' : 'Deleted file'}</span>`
+    const legend = plain ? '' : !both ? `<span class="mdp-legend">${f.status === 'added' ? 'New file' : 'Deleted file'}</span>`
         : '<span class="mdp-legend" title="Blocks: a bar and tint on the left. Words: highlighted inside the text.">'
             + '<i class="lg-ins"></i>added <i class="lg-mod"></i>changed <i class="lg-del"></i>removed'
             + (sides.length > 1 ? '' : ' (struck through)') + '</span>'
@@ -1773,7 +1990,7 @@ async function showMarkdownPreview(f, oldText, newText, lineChanges, labels, id,
     showView('md')
     $('.md-hidden', view)?.addEventListener('click', () => settings.mdPreview && toggleMdPreview())
     const main = $('.mdp-pane:last-child .mdp-body', view)
-    state.mdMarks = mdStops(main, lineChanges, f)
+    state.mdMarks = plain ? [] : mdStops(main, lineChanges, f)
     state.mdCur = -1
     if (scroll) main.scrollTop = scroll
     else if (state.mdMarks.length && both) markCurrent(land < 0 ? state.mdMarks.length - 1 : 0, false)
@@ -2321,13 +2538,14 @@ function editBlocked() {
     const pr = state.cs?.pr
     if (!state.editKey) return 'Only the full changes of an open pull request can be edited and committed.'
     if (pr && pr.state !== 'open') return 'Only the files of an open pull request can be edited'
+    if (state.cs?.branch?.canPush === false) return `You have no write access to ${whereName(state.editWhere)}: GitHub would refuse a push`
     return null
 }
 
 const canEditPr = () => !editBlocked()
 
 function canEdit(f = currentFile()) {
-    return !!(f && canEditPr() && f.status !== 'removed' && !isImagePath(f.path))
+    return !!(f && canEditPr() && f.status !== 'removed' && !isImagePath(f.path) && (!f.mode || REGULAR.has(f.mode)))
 }
 
 function applyEditable() {
@@ -2338,19 +2556,37 @@ function applyEditable() {
     state.unified?.updateOptions({readOnly: !on, domReadOnly: !on})
     $('#btn-edit').hidden = !ok
     $('#btn-edit').classList.toggle('on', on)
+    $('#btn-edit').title = isBranch(state.cs) ? `${on ? 'Stop editing' : 'Edit the file'} (then commit to the branch)` : 'Edit the pull request\'s files (then commit to its branch)'
     $('#viewer').classList.toggle('editing', on)
 }
 
-function setEditing(on) {
+/** The editor of the file shown: the file on its own, or the new side of its diff. */
+function mainEditor() {
+    if (isShown('file')) return state.fileEd
+    if (isShown('sbs')) return state.sbs?.right
+    if (isShown('unified')) return state.unified?.getModifiedEditor()
+    return null
+}
+
+async function setEditing(on) {
     state.editing = on
     const f = currentFile()
     // a Markdown preview is not editable: editing shows the code
     if (f && isMarkdown(f.path) && settings.mdPreview && state.editableFile) return reopenFile(true)
+    // a branch's file shows on its own until edited: editing shows it against the head, where it was
+    if (isBranch(state.cs) && f && state.editableFile && !f.created && !state.edits.has(f.path)) {
+        const ed = mainEditor(), at = ed?.getModel() && {top: ed.getScrollTop(), pos: ed.getPosition()}
+        await openFileAt(state.index, false, true)
+        const now = mainEditor()
+        if (at && now?.getModel()) {
+            now.setScrollTop(at.top)
+            if (at.pos) now.setPosition(at.pos)
+        }
+    }
     applyEditable()
     if (on && state.editableFile) {
-        const ed = renderer() === 'sbs' ? state.sbs?.right : state.unified?.getModifiedEditor()
-        ed?.focus()
-        toast('Editing the head of the pull request. Commit when done.', 'info', 3000)
+        mainEditor()?.focus()
+        toast(`Editing ${isBranch(state.cs) ? state.cs.branch.name : 'the head of the pull request'}. Commit when done.`, 'info', 3000)
     }
 }
 
@@ -2379,6 +2615,11 @@ function onEdited(f, original, modified, id) {
 
 function renderEdits() {
     if (!shellBuilt) return
+    // a new file made or rolled back, or an edit made elsewhere: the tree shows the files edited here too
+    if (state.cs && state.ready) {
+        const extra = viewFiles().slice(state.cs.files.length).map((f) => `${f.status}:${f.path}`).join('\n')
+        if (extra !== state.treeExtra) setTreeFiles()
+    }
     const n = state.edits.size
     $('#btn-commit').hidden = !n
     $('#btn-commit span').textContent = `Commit${n > 1 ? ` (${n})` : ''}`
@@ -2391,9 +2632,10 @@ function renderEdits() {
     saveEdits()
 }
 
-// stored per branch (editKeyOf: a PR's edits are its head branch's) with the head they were made on, so they survive a reload or a closed browser: {head, files},
-// `pending`: [{path, head, text}] edits of another head not carried over to `head` yet (a read failed, or another tab
-// was on that head), tried again on each load, and `shelf`: [{id, name?, reason?, date, files: [{path, head, text}]}]
+// stored per branch (editKeyOf: a PR's edits are its head branch's) with the head they were made on, so they survive a
+// reload or a closed browser: {head, files: {path: text}, added?: [path]}, `added` the files that are new. `pending`:
+// [{path, head, text, added?}] edits of another head not carried over to `head` yet (a read failed, or another tab was
+// on that head), tried again on each load, and `shelf`: [{id, name?, reason?, date, files: [{path, head, text, added?}]}]
 // edits put aside, not applied: shelved by the user (`name`), or by a load (`reason` 'changed': the file changed on
 // GitHub since; 'replaced': the file was edited again since), newest first
 const editStore = () => store.get('edits', {}) || {}
@@ -2402,6 +2644,8 @@ const editStore = () => store.get('edits', {}) || {}
 function writeStoredEdits(key, fn) {
     const all = editStore()
     const e = fn(all[key] || {})
+    e.added = e.added?.filter((p) => e.files && p in e.files)
+    if (!e.added?.length) delete e.added
     if (!e.pending?.length) delete e.pending
     e.shelf = e.shelf?.filter((s) => s.files.length)
     if (!e.shelf?.length) delete e.shelf
@@ -2432,12 +2676,16 @@ function flushEdits() {
         if (e.head && e.head !== head && Object.keys(e.files || {}).length) {
             // another tab is on another head: these wait aside until a load carries them over
             const pending = (e.pending || []).filter((p) => !(p.head === head && changed.includes(p.path)))
-            for (const p of changed) if (state.edits.has(p)) pending.push({path: p, head, text: state.edits.get(p)})
+            for (const p of changed) if (state.edits.has(p)) pending.push({path: p, head, text: state.edits.get(p), ...state.added.has(p) && {added: true}})
             return {...e, pending}
         }
         const files = {...(e.head === head ? e.files : {})}
-        for (const p of changed) state.edits.has(p) ? files[p] = state.edits.get(p) : delete files[p]
-        return {...e, head, files}
+        const added = new Set(e.head === head ? e.added : [])
+        for (const p of changed) {
+            state.edits.has(p) ? files[p] = state.edits.get(p) : delete files[p]
+            state.added.has(p) ? added.add(p) : added.delete(p)
+        }
+        return {...e, head, files, added: [...added]}
     })
     if (ok) state.editsBase = new Map(state.edits)
 }
@@ -2450,9 +2698,9 @@ function flushEdits() {
  */
 async function attachEdits(where, key, head, id, signal) {
     flushEdits()
-    if (!key) return new Map()
+    if (!key) return {edits: new Map(), added: new Set()}
     const held = (e) => [
-        ...(e.head && e.head !== head ? Object.entries(e.files || {}).map(([path, text]) => ({path, head: e.head, text})) : []),
+        ...(e.head && e.head !== head ? Object.entries(e.files || {}).map(([path, text]) => ({path, head: e.head, text, ...e.added?.includes(path) && {added: true}})) : []),
         ...(e.pending || []),
     ]
     const same = new Map() // 'head:path' -> whether the file is the same at that head and at cs's
@@ -2464,11 +2712,13 @@ async function attachEdits(where, key, head, id, signal) {
     // what was typed or written by another tab meanwhile is in storage now
     flushEdits()
     const now = editStore()[key] || {}
-    if (!held(now).length) return new Map(now.head === head ? Object.entries(now.files || {}) : [])
-    let files = {}
+    const here = now.head === head
+    if (!held(now).length) return {edits: new Map(here ? Object.entries(now.files || {}) : []), added: new Set(here ? now.added : [])}
+    let files = {}, added = new Set()
     const changed = [], replaced = []
     writeStoredEdits(key, (e) => {
         files = e.head === head ? {...e.files} : {}
+        added = new Set(e.head === head ? e.added : [])
         const pending = [], shelf = e.shelf || [], made = []
         // one entry for each reason, a file once in each
         const shelve = (reason, h) => {
@@ -2483,17 +2733,19 @@ async function attachEdits(where, key, head, id, signal) {
             else if (!s) {
                 changed.push(h.path)
                 shelve('changed', h)
-            } else if (!(h.path in files)) files[h.path] = h.text
-            else if (files[h.path] !== h.text) {
+            } else if (!(h.path in files)) {
+                files[h.path] = h.text
+                if (h.added) added.add(h.path)
+            } else if (files[h.path] !== h.text) {
                 replaced.push(h.path)
                 shelve('replaced', h)
             }
         }
-        return {...e, head, files, pending, shelf: [...made, ...shelf]}
+        return {...e, head, files, added: [...added], pending, shelf: [...made, ...shelf]}
     })
     if (changed.length) toast(`Your edits of ${filesLabel(changed)} are shelved: changed on GitHub since`, 'error', 12000, {label: 'Show', run: openShelf})
     if (replaced.length) toast(`Your older edits of ${filesLabel(replaced)} are shelved: edited again since`, 'error', 12000, {label: 'Show', run: openShelf})
-    return new Map(Object.entries(files))
+    return {edits: new Map(Object.entries(files)), added}
 }
 
 /**
@@ -2673,7 +2925,10 @@ function leaveShelved(path) {
 
 function unshelveSelected({entry, files}) {
     const ok = files.filter((f) => !unshelveWhy(f)), paths = ok.map((f) => f.path)
-    for (const f of ok) state.edits.set(f.path, f.text)
+    for (const f of ok) {
+        state.edits.set(f.path, f.text)
+        if (f.added) state.added.add(f.path)
+    }
     renderEdits()
     flushEdits()
     dropShelved(state.editKey, entry.id, paths)
@@ -2720,6 +2975,80 @@ async function downloadSelected({entry, files}) {
     saveFile(`${shelfName(entry).replace(/[\\/:*?"<>|]+/g, '-')}.zip`, new Blob([zip], {type: 'application/zip'}))
 }
 
+/** The folder New File puts a file in: the folder selected last in the tree, else the open file's. */
+const newFileFolder = () => state.tree.selectedDir ?? dirName(currentFile()?.path || '')
+
+/** Why `path` (`rel` as typed, under its folder) cannot be a new file of the branch, else null. */
+function newFileError(rel, path) {
+    if (!rel) return 'Type a name for the file'
+    const parts = path.split('/')
+    if (parts.some((p) => !p)) return 'A path has no empty parts: no / at its start or end, and no //'
+    if (parts.some((p) => p === '.' || p === '..')) return 'A path has no . or .. in it'
+    if (parts.some((p) => p.toLowerCase() === '.git')) return 'Git keeps .git for itself'
+    if (/[\x00-\x1f\x7f\\]/.test(path)) return 'A path has no backslash or control character in it'
+    if (state.tree.files.has(path) || state.edits.has(path)) return `${path} exists already: open it from the tree`
+    if (state.tree.hasDir(path)) return `${path} is a folder`
+    for (let i = 1; i < parts.length; i++) {
+        const above = parts.slice(0, i).join('/')
+        if (state.tree.files.has(above)) return `${above} is a file, not a folder`
+    }
+    return null
+}
+
+/** New File: asks for a path under `folder` (folders in it are made too), and opens the empty file to edit. */
+function newFileDialog(folder = newFileFolder()) {
+    if (!isBranch(state.cs)) return
+    if (editBlocked()) return toast(editBlocked(), 'error', 6000)
+    const dlg = openDialog(`
+        <form class="dlg" method="dialog">
+            <h2>New File</h2>
+            <p class="dim">In <b>${esc(state.cs.branch.name)}</b>, under <code>${esc(folder ? folder + '/' : '/')}</code>: a name, or a path
+            with folders (<code>docs/notes.md</code>). It is committed as a new file with Commit and Push.</p>
+            <input id="nf-path" placeholder="name.ext" aria-label="File name" autocomplete="off" spellcheck="false">
+            <div class="dlg-err" id="nf-err" hidden></div>
+            <div class="dlg-actions"><span class="spacer"></span>
+                <button type="button" id="nf-cancel" class="btn btn-ghost">Cancel</button>
+                <button type="submit" class="btn btn-primary" id="nf-go">Create</button></div>
+        </form>`, {focus: '#nf-path', cancel: '#nf-cancel'})
+    $('form', dlg).onsubmit = (e) => {
+        e.preventDefault()
+        const rel = $('#nf-path', dlg).value.trim()
+        const path = folder ? `${folder}/${rel}` : rel
+        const why = newFileError(rel, path)
+        if (why) return showError($('#nf-err', dlg), why)
+        dlg.close()
+        createFile(path)
+    }
+}
+
+async function createFile(path) {
+    state.edits.set(path, '')
+    state.added.add(path)
+    state.editing = true
+    renderEdits()
+    if (mobileQuery.matches) closeDrawer()
+    setTab('changes')
+    await openFileAt(state.order.findIndex((f) => f.path === path), true)
+    if (currentFile()?.path === path) mainEditor()?.focus()
+}
+
+/** The context menu of a row of a branch's tree. */
+function treeMenu(e, {file, dir}) {
+    const path = file ?? dir
+    const copy = async () => {
+        try {
+            await navigator.clipboard.writeText(path)
+            toast(`Copied ${path}`, 'info', 2000)
+        } catch (err) {
+            toast(`Could not copy: ${err.message}`, 'error')
+        }
+    }
+    openMenu(e.target.closest('.tr'), [
+        {label: `${icons.newFile} New File…`, disabled: !!editBlocked(), action: () => newFileDialog(file ? dirName(file) : dir)},
+        path && {label: `${icons.copy} Copy Path`, action: copy},
+    ].filter(Boolean))
+}
+
 function saveFile(name, blob) {
     const a = document.createElement('a')
     a.href = URL.createObjectURL(blob)
@@ -2756,6 +3085,7 @@ async function showShelved(sel) {
     state.shelfModels = [shelved, current]
     state.shelfShown = {id: s.id, path: f.path}
     state.editableFile = false
+    state.plain = false
     state.tooLarge = false
     state.fileFailed = false
     applyEditable()
@@ -2820,6 +3150,7 @@ window.addEventListener('storage', (ev) => {
         any = true
         if (p in files) { state.edits.set(p, files[p]); base.set(p, files[p]) }
         else { state.edits.delete(p); base.delete(p) }
+        e.added?.includes(p) ? state.added.add(p) : state.added.delete(p)
     }
     if (!any) return
     renderEdits()
@@ -2830,8 +3161,12 @@ const checkedEdits = () => [...state.edits.keys()].filter((p) => !state.cmtExclu
 
 function rollbackChecked() {
     const paths = checkedEdits()
-    if (!paths.length || !confirm(`Discard the edits of ${filesLabel(paths)}?`)) return
-    for (const p of paths) state.edits.delete(p)
+    const made = paths.filter((p) => state.added.has(p))
+    if (!paths.length || !confirm(`Discard the edits of ${filesLabel(paths)}?${made.length ? ` The new ${made.length === 1 ? 'file goes' : 'files go'} too.` : ''}`)) return
+    for (const p of paths) {
+        state.edits.delete(p)
+        state.added.delete(p)
+    }
     renderEdits()
     if (paths.includes(currentFile()?.path)) reopenFile(true)
 }
@@ -2861,11 +3196,15 @@ function shelveDialog() {
 
 function shelveEdits(paths, name) {
     const key = state.editKey
-    const entry = {id: shelfId(), name, date: Date.now(), files: paths.map((path) => ({path, head: state.editHead, text: state.edits.get(path)}))}
+    const entry = {id: shelfId(), name, date: Date.now(), files: paths.map((path) => ({path, head: state.editHead, text: state.edits.get(path),
+        ...state.added.has(path) && {added: true}}))}
     // the edits stay unless the Shelf has them
     if (!writeStoredEdits(key, (e) => ({...e, shelf: [entry, ...e.shelf || []]})))
         return toast('Could not shelve: this device could not save the Shelf (its storage is full or unavailable)', 'error', 10000)
-    for (const p of paths) state.edits.delete(p)
+    for (const p of paths) {
+        state.edits.delete(p)
+        state.added.delete(p)
+    }
     renderEdits()
     flushEdits()
     if (paths.includes(currentFile()?.path)) reopenFile(true)
@@ -2911,7 +3250,7 @@ function renderCommitPanel(tree = true) {
     if (!shellBuilt || !state.cmtTree) return
     const files = [...state.edits.keys()].map((path) => {
         const f = state.cs?.files.find((x) => x.path === path)
-        return {path, status: 'modified', additions: f?.additions ?? 0, deletions: f?.deletions ?? 0}
+        return {path, status: state.added.has(path) ? 'added' : 'modified', additions: f?.additions ?? 0, deletions: f?.deletions ?? 0}
     })
     const included = files.filter((f) => !state.cmtExcluded.has(f.path))
     if (tree) {
@@ -2924,14 +3263,15 @@ function renderCommitPanel(tree = true) {
             const stored = !state.editKey && state.where && Object.keys(editStore()[shelfKey()]?.files || {}).length
             $('#cmt-tree').innerHTML = `<div class="tree-msg dim">${stored
                 ? `Your ${plural(stored, 'edited file')} ${stored === 1 ? 'is' : 'are'} kept on the pull request's head: choose <b>All commits</b> to see and commit ${stored === 1 ? 'it' : 'them'}.`
-                : canEditPr()
-                    ? `No changes. Turn on editing with the pencil (${icons.pencil}) over the diff, edit the right side, and commit here to <b>${esc(state.editWhere.branch)}</b>.`
-                    : esc(editBlocked())}</div>`
+                : !canEditPr() ? esc(editBlocked())
+                    : isBranch(state.cs) ? `No changes. Edit a file with the pencil (${icons.pencil}) over it, or make one with New File (${icons.newFile}) in the Project tree, and commit here to <b>${esc(state.editWhere.branch)}</b>.`
+                    : `No changes. Turn on editing with the pencil (${icons.pencil}) over the diff, edit the right side, and commit here to <b>${esc(state.editWhere.branch)}</b>.`}</div>`
         }
     }
     const amend = $('#cmt-amend').checked
     $('#cmt-shelve').disabled = !included.length || !state.ready
-    $('#cmt-count').textContent = files.length ? `${included.length} modified` : ''
+    const made = included.filter((f) => f.status === 'added').length
+    $('#cmt-count').textContent = !files.length ? '' : made ? `${included.length - made} modified, ${made} added` : `${included.length} modified`
     $('#cmt-to').innerHTML = state.editKey ? `to ${icons.branch}<span>${esc(state.editWhere.branch)}</span>` : ''
     const id = identity()
     // an amend keeps the commit's author and date, as git does; the committer is who amends
@@ -3033,10 +3373,12 @@ async function doCommit() {
     try {
         const id = identity()
         const {sha, previous} = await commitFiles({...where, expectedHead: state.editHead, message, amend, author: id.author, committer: id.committer,
-            files: paths.map((path) => ({path, text: state.edits.get(path)}))})
+            files: paths.map((path) => ({path, text: state.edits.get(path), ...state.added.has(path) && {added: true}}))})
         // the unchecked files keep their edits: unchanged by this commit, they carry over to the new head
         const committed = Object.fromEntries(paths.map((p) => [p, state.edits.get(p)]))
+        const made = paths.filter((p) => state.added.has(p))
         state.edits = new Map([...state.edits].filter(([p]) => !paths.includes(p)))
+        for (const p of made) state.added.delete(p)
         flushEdits()
         const key = state.editKey
         state.cmtExcluded.clear()
@@ -3045,7 +3387,7 @@ async function doCommit() {
         state.cmtTyped = ''
         renderEdits()
         toast(`${amend ? 'Amended' : 'Committed'} ${sha.slice(0, 7)} and pushed to ${where.branch}`, 'info', 10000, {
-            label: 'Undo', run: () => undoCommit(where, previous, sha, key, committed),
+            label: 'Undo', run: () => undoCommit(where, previous, sha, key, committed, made),
         })
         if (await waitForHead(sha, ++state.commitGen)) reloadTarget()
     } catch (err) {
@@ -3053,6 +3395,9 @@ async function doCommit() {
         if (err.network || err.status === 503 || !navigator.onLine) m = state.editsUnsaved
             ? 'No network, and this device could not save your edits: keep this tab open, and Commit and Push once you are online again.'
             : 'No network: your edits are kept on this device. Commit and Push once you are online again.'
+        else if (/protected branch/i.test(err.detail) || (state.cs?.branch?.protected && [403, 409, 422].includes(err.status)))
+            m = `GitHub refused the push: ${where.branch} is a protected branch, whose rules (a pull request, reviews or checks) do not allow a direct push. `
+                + `Your edits stay here: New Branch… in the branch popup puts them on a new branch.${err.detail ? ` (${err.detail})` : ''}`
         else if (err.status === 403 || err.status === 404) m += `. The token needs Contents: write on ${whereName(where)}.`
         showError($('#cmt-err'), m)
     } finally {
@@ -3061,18 +3406,19 @@ async function doCommit() {
     }
 }
 
-/** GitHub updates the PR's head a moment after a push. False when a newer commit or undo took over (`gen`). */
+/** GitHub updates the PR's head a moment after a push (a branch's at once). False when a newer commit or undo took over (`gen`). */
 async function waitForHead(sha, gen) {
-    const t = state.target
+    const t = state.target, w = state.editWhere
+    const head = t.type === 'branch' ? () => branchHead(w.owner, w.repo, w.branch) : () => getPullHead(t.owner, t.repo, t.number)
     for (let k = 0; k < 10 && gen === state.commitGen; k++) {
-        if (await getPullHead(t.owner, t.repo, t.number).catch(() => null) === sha) break
+        if (await head().catch(() => null) === sha) break
         await new Promise((r) => setTimeout(r, 1500))
     }
     return gen === state.commitGen
 }
 
 /** Moves the branch back and restores the committed edits, as the IDE's Undo Commit does. */
-async function undoCommit(where, previous, sha, key, committed) {
+async function undoCommit(where, previous, sha, key, committed, made) {
     // the commit's reload would show the head this undoes, and drop the restored edits as made on another head
     const gen = ++state.commitGen
     try {
@@ -3087,15 +3433,17 @@ async function undoCommit(where, previous, sha, key, committed) {
     // the edits made since the commit win over the committed ones; all are now edits of `previous`
     const open = state.editKey === key
     const files = {...committed, ...(open ? Object.fromEntries(state.edits) : editStore()[key]?.files || {})}
+    const added = [...new Set([...made, ...(open ? state.added : editStore()[key]?.added || [])])]
     if (open) {
         state.edits = new Map(Object.entries(files))
+        state.added = new Set(added)
         state.editsBase = new Map(state.edits)
         state.editHead = previous
         // shown at the commit undone, the page offers Commit again once it shows `previous`
         if (state.cs?.headSha !== previous) state.ready = false
         renderEdits()
     }
-    writeStoredEdits(key, (e) => ({...e, head: previous, files}))
+    writeStoredEdits(key, (e) => ({...e, head: previous, files, added}))
     toast(`${where.branch} is back at ${previous.slice(0, 7)}`)
     if (await waitForHead(previous, gen)) reloadTarget()
 }
@@ -3352,7 +3700,8 @@ const numbered = (list) => list.map((r, i) => ({...r, i}))
 
 // at most this many versions of the changed files are read for one search (those viewed are loaded already); without a
 // token GitHub allows 60 requests an hour, so one search takes at most half of them
-const maxSearched = () => getToken() ? 200 : 30
+// in a branch, all of whose files are listed, only the nearest
+const maxSearched = () => getToken() && !isBranch(state.cs) ? 200 : 30
 
 /** `word`'s declarations in the changed files of the language family of `ctx`, both sides. */
 async function searchChanges(word, ctx) {
@@ -3438,12 +3787,13 @@ async function openLocation(loc) {
     if (loc.side === 'outside') return showOutside(loc)
     const i = state.order.findIndex((f) => loc.side === 'head' ? f.path === loc.path && f.status !== 'removed' : (f.prevPath || f.path) === loc.path && f.status !== 'added')
     if (i < 0) return
-    if (i !== state.index || !(isShown('sbs') || isShown('unified'))) {
+    if (i !== state.index || !(isShown('sbs') || isShown('unified') || (isShown('file') && state.plain))) {
         await openFileAt(i, true, true)
         if (state.index !== i) return
     }
     let ed, line = loc.line
-    if (isShown('sbs')) ed = loc.side === 'base' ? state.sbs.left : state.sbs.right
+    if (isShown('file')) ed = state.fileEd
+    else if (isShown('sbs')) ed = loc.side === 'base' ? state.sbs.left : state.sbs.right
     else if (isShown('unified')) {
         const inline = viewMode() !== 'sbs'
         ed = loc.side === 'base' && !inline ? state.unified.getOriginalEditor() : state.unified.getModifiedEditor()
@@ -3496,6 +3846,7 @@ let outsideId = 0
 async function showOutside(loc) {
     const id = ++state.fileLoadId
     state.shelfShown = null
+    state.plain = false
     const monaco = state.monaco
     setLoading(true)
     let text = loc.text
@@ -3566,8 +3917,8 @@ function applyView() {
 
 function showView(which) {
     for (const v of ['sbs', 'unified', 'md', 'msg', 'file']) $('#view-' + v).classList.toggle('active', v === which)
-    // a file on its own, or a shelved one: not a changed file to mark viewed or edit
-    $('#toolbar').classList.toggle('outside', which === 'file' || !!state.shelfShown)
+    // a file on its own (but a branch's), or a shelved one: not a changed file to mark viewed or edit
+    $('#toolbar').classList.toggle('outside', (which === 'file' && !state.plain) || !!state.shelfShown)
     renderViewButtons()
 }
 
@@ -3729,7 +4080,7 @@ function updateToolbar() {
     const d = diffInfo()
     const loading = $('#loading-bar').classList.contains('on')
     const first = state.index <= 0, last = state.index >= state.order.length - 1
-    $('#diff-count').textContent = loading ? '' : isShown('file') ? 'Not in the changes' : state.tooLarge ? 'Too large to compare'
+    $('#diff-count').textContent = loading || state.plain ? '' : isShown('file') ? 'Not in the changes' : state.tooLarge ? 'Too large to compare'
         : state.fileFailed ? 'Not loaded' : d.count === 0 ? 'No differences' : plural(d.count, 'difference')
     $('#btn-prev-diff').disabled = !d.prev && first
     $('#btn-next-diff').disabled = !d.next && last
@@ -3768,7 +4119,7 @@ function onKey(e) {
         stepFile(e.key === 'ArrowRight' ? 1 : -1)
     } else if (k === 'v' && !mod && !e.altKey) {
         const f = currentFile()
-        if (f) { e.preventDefault(); toggleViewed(f, !state.viewed.has(f.path)) }
+        if (f && !isBranch(state.cs)) { e.preventDefault(); toggleViewed(f, !state.viewed.has(f.path)) }
     } else if (e.key === 'Escape') {
         closeMenu()
         closeDrawer()
@@ -3789,7 +4140,7 @@ function actionItems() {
         A('Previous Difference', () => stepDiff(-1), {hint: '⇧F7', ic: icons.up}),
         A('Next File', () => stepFile(1), {hint: FILE_KEYS[1], ic: icons.right}),
         A('Previous File', () => stepFile(-1), {hint: FILE_KEYS[0], ic: icons.left}),
-        f && A(state.viewed.has(f.path) ? 'Unmark File as Viewed' : 'Mark File as Viewed', () => toggleViewed(f, !state.viewed.has(f.path)), {hint: 'V', ic: icons.check}),
+        f && !isBranch(state.cs) && A(state.viewed.has(f.path) ? 'Unmark File as Viewed' : 'Mark File as Viewed', () => toggleViewed(f, !state.viewed.has(f.path)), {hint: 'V', ic: icons.check}),
         A('Side-by-Side Viewer', () => setView('sbs'), {toggle: viewMode() === 'sbs', ic: icons.sideBySide}),
         A('Unified Viewer', () => setView('unified'), {toggle: viewMode() === 'unified', ic: icons.unified}),
         toggle('align', 'Align Changes In Side-by-Side Diff'),
@@ -3804,6 +4155,7 @@ function actionItems() {
         A('Download for Offline…', () => offlineDialog(), {ic: icons.download}),
         state.cs?.pr && A('View Timeline', () => openTimeline(), {ic: icons.comment}),
         state.edits.size && A('Commit…', () => openCommitPanel(), {ic: icons.commit}),
+        isBranch(state.cs) && canEditPr() && A('New File…', () => newFileDialog(), {ic: icons.newFile, sub: 'in the folder selected'}),
         state.ready && checkedEdits().length && A('Shelve Changes…', shelveDialog, {ic: icons.shelf, sub: 'the edits checked in the Commit tab'}),
         shelfKey() && A('Shelf', openShelf, {ic: icons.shelf, sub: 'edits put aside'}),
         state.editableFile && A(state.editing ? 'Stop Editing' : 'Edit File', () => setEditing(!state.editing), {ic: icons.pencil}),
@@ -3818,8 +4170,8 @@ function actionItems() {
         A('Collapse All', () => state.tree.collapseAll(true), {ic: icons.collapse}),
         A('Show Diff', () => setTab('changes'), {ic: icons.changes}),
         A('Pull Requests', showPrList, {sub: repoName(t), ic: icons.pr}),
-        A('Changed Files', () => { setSidePanel('changes'); openDrawer() }, {ic: icons.commit}),
-        A(state.cs?.pr ? 'Open PR on GitHub' : 'Open on GitHub', () => window.open($('#btn-github').href, '_blank', 'noopener'), {ic: icons.github}),
+        A(isBranch(state.cs) ? 'Project' : 'Changed Files', () => { setSidePanel('changes'); openDrawer() }, {ic: isBranch(state.cs) ? icons.folder : icons.commit}),
+        A(state.cs?.pr ? 'Open PR on GitHub' : isBranch(state.cs) ? 'Open Branch on GitHub' : 'Open on GitHub', () => window.open($('#btn-github').href, '_blank', 'noopener'), {ic: icons.github}),
         ...openOnGitHubItems().map((it) => A(it.label.replace(/<[^>]+>/g, '').replace(/^\s+/, ''), it.action, {ic: icons.external})),
         A('Reload', () => reloadTarget(), {ic: icons.refresh}),
         ...THEMES.map((th) => A(`Theme: ${th.name}`, () => setThemeId(th.id), {toggle: s.theme === th.id, sub: th.dark ? 'dark' : 'light'})),

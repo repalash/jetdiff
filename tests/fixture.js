@@ -30,10 +30,11 @@ export const test = base.extend({
             const json = (body, status = 200) => route.fulfill({status, headers: {...cors, 'content-type': 'application/json'}, body: JSON.stringify(body)})
             if (req.method() === 'OPTIONS') return route.fulfill({status: 204, headers: cors})
             if (req.method() !== 'GET' || url.pathname.startsWith('/repos/repalash/threepipe/git/') || url.pathname === '/graphql') {
-                const write = {method: req.method(), path: url.pathname, body: req.postDataJSON?.() ?? null}
+                const write = {method: req.method(), path: url.pathname + url.search, body: req.postDataJSON?.() ?? null}
                 github.writes.push(write)
                 for (const h of github.handlers) {
                     const out = h(write)
+                    if (out?.status) return json(out.body ?? {}, out.status)
                     if (out) return json(out)
                 }
                 return url.pathname === '/graphql' ? json({data: null}) : json({message: 'Not mocked'}, 501)
@@ -101,6 +102,67 @@ export function fakePr(github, number, files, pr = {}) {
         }
     })
     return {base, head, url: `./?pr=repalash/threepipe/${number}`}
+}
+
+/** The head branch of the recorded pull request. */
+export const PR_BRANCH = 'fix/release-review-next0'
+const BRANCH_TEXT = {
+    'README.md': '# threepipe\n\nA 3D viewer framework.\n',
+    'package.json': '{"name": "threepipe"}\n',
+    'src/index.ts': 'export const version = 1\n',
+    'src/viewer/Viewer.ts': 'export class Viewer {}\n',
+}
+export const BRANCH_FILES = [...Object.keys(BRANCH_TEXT), 'plugins/cloud/src/auth/CloudAuth.ts', 'plugins/cloud/tests/auth.test.ts']
+
+/**
+ * A branch `name` of repalash/threepipe, answered by `github.handle`, at `b.head` (the recorded head, whose files the
+ * recording has; a commit made reads as it, and moves the branch). `files`: its paths (BRANCH_TEXT or the recording
+ * has their text, `text` more); `branches`: the repository's; `push`: whether the token may push; `protect`: protected;
+ * `truncated`: GitHub cuts the recursive tree short. Returns `b`, which the test may change; `b.created`: the branches
+ * made ({ref, sha}).
+ */
+export function fakeBranch(github, {name = PR_BRANCH, files = BRANCH_FILES, text = {}, push = true, protect = false, truncated = false,
+    branches = ['dev', PR_BRANCH]} = {}) {
+    const R = '/repos/repalash/threepipe'
+    const tpl = recorded(`${R}/pulls/193`)
+    const b = {name, head: HEAD, files, branches, push, protect, truncated, text: {...BRANCH_TEXT, ...text}, created: []}
+    const made = 'c0ffee'.padEnd(40, '0')
+    github.alias[made] = HEAD
+    const entries = (dir = null) => {
+        const dirs = new Set(b.files.flatMap((p) => p.split('/').slice(0, -1).map((_, i, a) => a.slice(0, i + 1).join('/'))))
+        const all = [...[...dirs].map((path) => ({path, type: 'tree', mode: '040000', sha: `tree-${path}`})),
+            ...b.files.map((path) => ({path, type: 'blob', mode: '100644', sha: `blob-${path}`}))]
+        if (dir === null) return all
+        const pre = dir ? dir + '/' : ''
+        return all.filter((e) => e.path.startsWith(pre) && !e.path.slice(pre.length).includes('/')).map((e) => ({...e, path: e.path.slice(pre.length)}))
+    }
+    github.handle(({method, path, body}) => {
+        if (path === R) return {...tpl.base.repo, default_branch: 'dev', fork: false, permissions: {admin: false, push: b.push, pull: true}}
+        if (path === `${R}/branches/${segments(b.name)}`)
+            return {name: b.name, protected: b.protect, commit: {sha: b.head, commit: {message: 'The head commit\n\nIts body', tree: {sha: `root-${b.head}`}}}}
+        if (path === `${R}/git/trees/root-${b.head}?recursive=1`) return {sha: 'root', truncated: b.truncated, tree: b.truncated ? entries().slice(0, 2) : entries()}
+        if (path === `${R}/git/trees/root-${b.head}`) return {sha: 'root', tree: entries('')}
+        if (method === 'GET' && path.startsWith(`${R}/git/trees/tree-`)) return {tree: entries(decodeURIComponent(path.slice(`${R}/git/trees/tree-`.length)))}
+        if (path.startsWith(`${R}/branches?`)) return pageOf(path, b.branches.map((n) => ({name: n, commit: {sha: n === b.name ? b.head : fakeSha(n.length)}, protected: n === 'dev'})))
+        if (path.startsWith(`${R}/git/matching-refs/heads/`)) {
+            const first = decodeURIComponent(path.slice(`${R}/git/matching-refs/heads/`.length))
+            return b.branches.filter((n) => n.startsWith(first)).map((n) => ({ref: `refs/heads/${n}`, object: {sha: fakeSha(n.length)}}))
+        }
+        for (const [p, text] of Object.entries(b.text)) if (path === `${R}/contents/${segments(p)}?ref=${b.head}`) return {raw: text}
+        // the Git data API, for commits
+        if (method === 'GET' && path.includes('/git/ref/')) return {object: {sha: b.head}}
+        if (method === 'GET' && path.includes('/git/commits/')) return {sha: b.head, message: 'The head commit', tree: {sha: 'tree0'}, parents: [{sha: 'parent0'}]}
+        if (method === 'GET' && path.includes('/git/trees/')) {
+            const dir = decodeURIComponent(path.split('/git/trees/')[1]).split(':')[1] || ''
+            const inDir = entries(dir)
+            return dir && !inDir.length ? {status: 404, body: {message: 'Not Found'}} : {tree: inDir}
+        }
+        if (method === 'POST' && path.endsWith('/git/trees')) return {sha: 'tree1'}
+        if (method === 'POST' && path.endsWith('/git/commits')) return {sha: made}
+        if (method === 'POST' && path.endsWith('/git/refs')) return (b.created.push(body), {ref: body.ref, object: {sha: body.sha}})
+        if (method === 'PATCH') return (b.head = body.sha, {})
+    })
+    return b
 }
 
 /** Waits until the change set is loaded and a file's diff is shown. */

@@ -339,7 +339,7 @@ test.describe('a link that opens nothing says why', () => {
 
     test('a broken GitHub-style path', async ({page}) => {
         await page.goto('./repalash/threepipe/pull/abc')
-        await expect(page.locator('#land-error')).toContainText('/repalash/threepipe/pull/abc is not a pull request, commit or compare')
+        await expect(page.locator('#land-error')).toContainText('/repalash/threepipe/pull/abc is not a pull request, commit, compare or branch')
         // said once: the URL is the start page's again
         expect(new URL(page.url()).search).toBe('')
     })

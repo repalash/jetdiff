@@ -526,6 +526,7 @@ a.btn { text-decoration: none; }
 #btn-edit.on { background: var(--accent-bg); color: var(--accent); }
 .viewer.editing .sbs-right .monaco-editor .cursors-layer .cursor { background: var(--accent); }
 .tr.edited .tn { color: var(--modified); }
+.tr.edited.st-added .tn { color: var(--added); }
 .ted { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); margin-left: 6px; flex-shrink: 0; }
 .tck { margin-left: 0; padding: 0 6px 0 0; width: 20px; }
 @media (hover: none) { .tr .tck { width: 26px; } }
@@ -767,4 +768,17 @@ body.has-rec-bar #landing { height: calc(100% - 28px); }
     .rec-bar { padding-top: env(safe-area-inset-top); height: calc(28px + env(safe-area-inset-top)); }
     body.has-rec-bar .titlebar { padding-top: 0; height: 44px; }
     body.has-rec-bar #app { height: calc(100dvh - 28px - env(safe-area-inset-top)); }
+}
+
+/* the branch chip in the title bar: the branch popup */
+button.branch { border: 0; background: none; font: inherit; padding: 4px 6px; border-radius: 5px; cursor: pointer; }
+button.branch:hover, button.branch.open { background: var(--bg-hover); }
+.state-pill.st-protected { background: var(--accent-bg); color: var(--accent); }
+/* a branch: all its files, no Viewed marks */
+.branch-view .viewed-toggle, .branch-view .viewed-count { display: none; }
+.tr-wait { cursor: default; font-size: 12px; }
+.tr-wait:hover { background: none; }
+.mdp-file { display: contents; }
+@media (max-width: 760px) {
+    button.branch { max-width: 38vw; padding: 4px; }
 }

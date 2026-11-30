@@ -434,7 +434,10 @@ const MAX_FILES = 3000
 const PR_COMMITS = 250
 const COMPARE_COMMITS = 300
 
-/** A target from a GitHub pull request, commit or compare URL, or from `o/r#12` or `o/r/12`; else null. */
+/**
+ * A target from a GitHub pull request, commit, compare, tree or blob URL, or from `o/r#12` or `o/r/12`; else null. A tree
+ * or blob URL gives a branch target still to resolve (`spec`: the branch and the path, as one; resolveBranchSpec).
+ */
 export function parseTarget(input) {
     let s = (input || '').trim()
     if (/github\.com\//i.test(s)) s = s.replace(/[?#].*$/, '')
@@ -446,6 +449,11 @@ export function parseTarget(input) {
     if (m) return {type: 'commit', owner: m[1], repo: m[2], sha: m[3]}
     m = s.match(/github\.com\/([^/\s]+)\/([^/\s]+)\/compare\/(.+?)(\.{2,3})(.+)$/i)
     if (m) return compareTarget(m[1], m[2], decodeURIComponent(m[3]), m[4], decodeURIComponent(m[5]))
+    m = s.match(/github\.com\/([^/\s]+)\/([^/\s]+)\/(tree|blob)\/(.+?)\/?$/i)
+    if (m) {
+        const spec = m[4].split('/').map((p) => { try { return decodeURIComponent(p) } catch { return p } }).join('/')
+        return {type: 'branch', owner: m[1], repo: m[2], spec, kind: m[3].toLowerCase()}
+    }
     m = s.match(/^([\w.-]+)\/([\w.-]+)(?:#|\/pull\/|\/)(\d+)$/)
     if (m) return {type: 'pr', owner: m[1], repo: m[2], number: +m[3]}
     return null
@@ -458,6 +466,7 @@ export function targetToParams(t) {
         if (t.commit) p.set('commit', t.commit)
     } else if (t.type === 'commit') p.set('commit', `${t.owner}/${t.repo}/${t.sha}`)
     else if (t.type === 'compare') p.set('compare', `${t.owner}/${t.repo}/${t.base}${compareDots(t)}${t.head}`)
+    else if (t.type === 'branch') p.set(t.spec ? t.kind : 'branch', `${t.owner}/${t.repo}/${t.spec || t.branch}`)
     return p
 }
 
@@ -476,6 +485,10 @@ const NUMBER = /^[1-9]\d{0,9}$/
 const SHA = /^[0-9a-f]{7,40}$/i
 const COMMITS = /^[0-9a-f]{7,40}(?:\.{2,3}[0-9a-f]{7,40})?$/i
 const COMPARE = /^([^/]+)\/([^/]+)\/(\S+?)(\.{2,3})(\S+)$/
+// a branch name as git allows it (check-ref-format), mostly: no spaces or control characters, ~ ^ : ? * [ \, `..`, `@{`,
+// empty parts, or a part that starts with a dot or ends with .lock
+const BRANCH = /^(?!.*(?:\.\.|@\{|\/\/|\/\.|\.lock(?:\/|$)))(?!\.|\/)[^\s\x00-\x1f\x7f~^:?*[\\]+(?<![/.])$/
+export const isBranchName = (s) => BRANCH.test(s || '') && s !== '@'
 
 /** `owner/repo/rest`, a trailing slash aside: [owner, repo, rest], or null when the names are not GitHub's. */
 function repoPath(v) {
@@ -483,7 +496,10 @@ function repoPath(v) {
     return OWNER.test(owner) && REPO.test(repo || '') ? [owner, repo, rest.join('/')] : null
 }
 
-/** The target the page's parameters name (`pr`, `commit`, `compare`), or null; targetParamsError says why not. */
+/**
+ * The target the page's parameters name (`pr`, `commit`, `compare`, `branch`, or `tree` and `blob`, a GitHub path's
+ * branch and path still to resolve), or null; targetParamsError says why not.
+ */
 export function paramsToTarget(params) {
     const pr = params.get('pr')
     if (pr) {
@@ -502,6 +518,17 @@ export function paramsToTarget(params) {
         const m = compare.match(COMPARE)
         return m && OWNER.test(m[1]) && REPO.test(m[2]) ? compareTarget(m[1], m[2], m[3], m[4], m[5]) : null
     }
+    const branch = params.get('branch')
+    if (branch) {
+        const [owner, repo, name] = repoPath(branch) || []
+        return isBranchName(name) ? {type: 'branch', owner, repo, branch: name} : null
+    }
+    for (const kind of ['tree', 'blob']) {
+        const v = params.get(kind)
+        if (!v) continue
+        const [owner, repo, spec] = repoPath(v) || []
+        return spec ? {type: 'branch', owner, repo, spec, kind} : null
+    }
     return null
 }
 
@@ -516,6 +543,11 @@ export function targetParamsError(params) {
     }
     if (commit) return `?commit=${commit} is not a commit: it takes owner/repo/sha, the sha 7 to 40 hex digits`
     if (compare) return `?compare=${compare} is not a compare: it takes owner/repo/base...head (or base..head to compare the two tips)`
+    const branch = params.get('branch')
+    if (branch) return `?branch=${branch} is not a branch: it takes owner/repo/name, as in ?branch=owner/repo/main`
+    for (const kind of ['tree', 'blob']) {
+        if (params.get(kind)) return `?${kind}=${params.get(kind)} is not a GitHub path: it takes owner/repo/branch${kind === 'tree' ? '[/folder]' : '/file'}`
+    }
     return ''
 }
 
@@ -627,6 +659,7 @@ export async function loadChangeSet(target, {signal} = {}) {
         const c = await loadCommit(owner, repo, target.sha, opts)
         return {owner, repo, ...c, commit: c.commitInfo, title: firstLine(c.commitInfo.message), htmlUrl: c.commitInfo.html_url}
     }
+    if (target.type === 'branch') return loadBranch(target, opts)
     if (target.type === 'compare') {
         const enc = encodeURIComponent
         // the API compares from the merge base only (three dots)
@@ -659,6 +692,99 @@ export async function loadChangeSet(target, {signal} = {}) {
         }
     }
     throw new Error('Unknown target')
+}
+
+const segments = (path) => path.split('/').map(encodeURIComponent).join('/')
+
+const repoCache = new Map()
+/** A repository: {default_branch, permissions?, fork, parent?, …} (permissions with a token). */
+export function getRepo(owner, repo, {signal} = {}) {
+    return memo(repoCache, `${owner}/${repo}`.toLowerCase(), (s) => json(`/repos/${owner}/${repo}`, {signal: s}), signal)
+}
+
+/** A git tree's entries as files ({path, status: '', blobSha, mode}) and folders ({path, sha}), under `prefix`. */
+function treeEntries(entries, prefix = '') {
+    const files = [], dirs = []
+    for (const e of entries) {
+        const path = prefix + e.path
+        // a submodule is another repository's commit
+        if (e.type === 'blob') files.push({path, status: '', blobSha: e.sha, mode: e.mode})
+        else if (e.type === 'tree') dirs.push({path, sha: e.sha})
+    }
+    return {files, dirs}
+}
+
+/**
+ * A branch as a change set with all its files and no changes: {title, owner, repo, baseSha = headSha, files, commits: [],
+ * htmlUrl, branch: {name, protected, isDefault, canPush, subject}, lazyDirs?}. `canPush`: whether GitHub lets the token's
+ * account push to the repository (null when it does not say: no token). The files come from one recursive read of the
+ * tree; when GitHub cuts that short, from the root folder only, the others in `lazyDirs` ([{path, sha}]) to read as they
+ * open (getTreeFiles).
+ */
+async function loadBranch(target, opts) {
+    const {owner, repo, branch: name} = target
+    const R = `/repos/${owner}/${repo}`
+    const [info, br] = await Promise.all([
+        getRepo(owner, repo, opts),
+        json(`${R}/branches/${segments(name)}`, opts).catch((e) => {
+            if (e.status !== 404) throw e
+            throw new GitHubError(`${owner}/${repo} has no branch ${name}, or it is a private repository${getToken() ? ' the token has no access to' : ': sign in or add a GitHub token'}`, 404, {detail: e.detail})
+        }),
+    ])
+    const head = br.commit.sha, tree = br.commit.commit.tree.sha
+    const whole = await json(`${R}/git/trees/${tree}?recursive=1`, opts)
+    const {files, dirs} = treeEntries(whole.truncated ? (await json(`${R}/git/trees/${tree}`, opts)).tree : whole.tree)
+    return {
+        owner, repo, title: name, commits: [], baseSha: head, headSha: head, files,
+        htmlUrl: `https://github.com/${owner}/${repo}/tree/${segments(name)}`,
+        branch: {name, protected: !!br.protected, isDefault: name === info.default_branch,
+            canPush: info.permissions ? !!info.permissions.push : null, subject: firstLine(br.commit.commit.message || '')},
+        ...whole.truncated && {lazyDirs: dirs},
+    }
+}
+
+/** The files and folders of the folder `path` whose tree is `sha` (a folder of a branch read as it opens). */
+export async function getTreeFiles(owner, repo, sha, path, {signal} = {}) {
+    return treeEntries((await json(`/repos/${owner}/${repo}/git/trees/${sha}`, {signal})).tree, path + '/')
+}
+
+// a repository's branches are read up to this many pages of 100
+const BRANCH_PAGES = 10
+
+/** A repository's branches: {items: [{name, sha, protected}], more}, `more` when there are more than BRANCH_PAGES pages. */
+export async function listBranches(owner, repo, {signal} = {}) {
+    const {items, more} = await paginate(`/repos/${owner}/${repo}/branches`, BRANCH_PAGES, {signal})
+    return {items: items.map((b) => ({name: b.name, sha: b.commit.sha, protected: !!b.protected})), more}
+}
+
+/**
+ * The branch and the path a GitHub tree or blob path (`spec`, 'feature/x/src/a.ts') names, as GitHub reads it: the
+ * longest branch name it starts with. {branch, path}, or null when no branch matches. One request: the branches that
+ * start with its first part.
+ */
+export async function resolveBranchSpec(owner, repo, spec) {
+    const refs = await json(`/repos/${owner}/${repo}/git/matching-refs/heads/${segments(spec.split('/')[0])}`)
+    const names = refs.map((r) => r.ref.replace(/^refs\/heads\//, ''))
+    const branch = names.filter((n) => spec === n || spec.startsWith(n + '/')).sort((a, b) => b.length - a.length)[0]
+    return branch ? {branch, path: spec.slice(branch.length + 1)} : null
+}
+
+const pullOfBranch = new Map()
+/**
+ * The pull request whose head is `owner`'s `branch`, open first, else the newest: {owner, repo, number, title, state},
+ * or null. It is looked for in the repository and, for a fork, in its parent.
+ */
+export function findPullRequest(owner, repo, branch) {
+    return memo(pullOfBranch, `${owner}/${repo}:${branch}`, async () => {
+        const info = await getRepo(owner, repo)
+        for (const r of [info.parent, info].filter(Boolean)) {
+            const [o, n] = r.full_name.split('/')
+            const prs = await json(`/repos/${o}/${n}/pulls?head=${encodeURIComponent(`${owner}:${branch}`)}&state=all&per_page=10`)
+            const pr = prs.find((p) => p.state === 'open') || prs[0]
+            if (pr) return {owner: o, repo: n, number: pr.number, title: pr.title, state: pr.merged_at ? 'merged' : pr.state}
+        }
+        return null
+    })
 }
 
 const filesCache = new Map()
@@ -840,7 +966,19 @@ function canWrite() {
     if (!getToken()) throw new GitHubError('Committing needs a GitHub token', 401)
 }
 
-const branchHead = async (owner, repo, branch) => (await json(`/repos/${owner}/${repo}/git/ref/${refPath(branch)}`, {live: true})).object.sha
+/** The commit `branch` is at now (never a saved copy). */
+export const branchHead = async (owner, repo, branch) => (await json(`/repos/${owner}/${repo}/git/ref/${refPath(branch)}`, {live: true})).object.sha
+
+/** Creates the branch `name` at the commit `sha`. */
+export async function createBranch({owner, repo, name, sha}) {
+    canWrite()
+    try {
+        await json(`/repos/${owner}/${repo}/git/refs`, {method: 'POST', body: {ref: `refs/heads/${name}`, sha}})
+    } catch (e) {
+        if (e.status === 422 && /exists/i.test(e.detail)) throw new GitHubError(`${owner}/${repo} has a branch ${name} already`, 422, {detail: e.detail})
+        throw e
+    }
+}
 
 // the edits were made on the files of `expected`: refused when the branch has moved since
 async function leasedHead(owner, repo, branch, expected) {
@@ -862,14 +1000,25 @@ async function updateRef(owner, repo, branch, sha, force) {
 
 const dirOf = (path) => path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : ''
 
-/** The tree entries of `files` at `head`, read per directory (a recursive read of a big repository is truncated). */
+/**
+ * The tree entries of `files` at `head`, read per directory (a recursive read of a big repository is truncated); a new
+ * file (`added`) gets a regular file's, and must not be there yet (its folder may not be either).
+ */
 async function headEntries(R, head, rootTree, files) {
     const dirs = [...new Set(files.map((f) => dirOf(f.path)))]
+    const newOnly = (d) => files.every((f) => f.added || dirOf(f.path) !== d)
     const trees = new Map(await Promise.all(dirs.map(async (d) =>
-        [d, (await json(`${R}/trees/${d ? encodeURIComponent(`${head}:${d}`) : rootTree}`)).tree])))
+        [d, (await json(`${R}/trees/${d ? encodeURIComponent(`${head}:${d}`) : rootTree}`).catch((e) => {
+            if (e.status === 404 && newOnly(d)) return {tree: []}
+            throw e
+        })).tree])))
     return files.map((f) => {
         const name = f.path.slice(f.path.lastIndexOf('/') + 1)
         const e = trees.get(dirOf(f.path)).find((x) => x.path === name)
+        if (f.added) {
+            if (e) throw new GitHubError(`${f.path} is in the branch already: nothing was committed`, 422)
+            return {mode: '100644'}
+        }
         // a submodule or a symlink would be replaced by a file
         if (!e || e.type !== 'blob' || !['100644', '100755'].includes(e.mode))
             throw new GitHubError(`${f.path} is ${e ? `not a regular file (mode ${e.mode})` : 'not in the branch'}: nothing was committed`, 422)
@@ -878,7 +1027,8 @@ async function headEntries(R, head, rootTree, files) {
 }
 
 /**
- * Commits `files` ([{path, text}]) on `branch` at `expectedHead`, or with `amend` replaces that commit. {sha, previous}.
+ * Commits `files` ([{path, text, added?}], `added` for a new file) on `branch` at `expectedHead`, or with `amend` replaces
+ * that commit. {sha, previous}.
  * An amend keeps the commit's author and date, as `git commit --amend` does; its committer is `committer`, else
  * `author`, else the token's account.
  */
