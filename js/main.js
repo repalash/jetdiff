@@ -3082,9 +3082,10 @@ function applyTargets() {
 }
 
 /** What the arrows into each side say: applying the file as it was over an edit is IntelliJ's Revert, else Accept. */
-function applyTitles() {
+function applyTitles(inline = false) {
     const t = (s, key) => key ? `${s} (${key})` : s
-    return {R: t(isCompare(state.cs) ? 'Accept' : 'Revert', shortcut(settings.keymap, APPLY_LEFT)), L: t('Accept', shortcut(settings.keymap, APPLY_RIGHT))}
+    // IntelliJ's unified view says Revert for the left side's lines whatever the left side is (UnifiedDiffChangeUi)
+    return {R: t(inline || !isCompare(state.cs) ? 'Revert' : 'Accept', shortcut(settings.keymap, APPLY_LEFT)), L: t('Accept', shortcut(settings.keymap, APPLY_RIGHT))}
 }
 
 /**
@@ -3133,7 +3134,7 @@ function updateUniArrows() {
     const de = state.unified
     if (!state.uniArrows) return
     const changes = de.getModel() && isShown('unified') && !state.shelfShown ? normalizeChanges(de.getLineChanges()) : []
-    state.uniArrows.update(changes, {targets: applyTargets(), titles: applyTitles(), inline: uniInline()})
+    state.uniArrows.update(changes, {targets: applyTargets(), titles: applyTitles(uniInline()), inline: uniInline()})
 }
 
 function renderEdits() {

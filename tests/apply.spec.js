@@ -21,7 +21,7 @@ test('in a pull request in edit mode, an arrow reverts a change, Undo brings it 
     await expect(page.locator('#diff-count')).toHaveText('2 differences')
 
     // the added line, reverted
-    await clickArrow(page, 'R', 6, {point: true})
+    await clickArrow(page, 'R', 6)
     await expect(page.locator('#diff-count')).toHaveText('1 difference')
     expect(await sideText(page, 'R')).toBe('x\nONE\nTWO\nTHREE\ny\nkeep\nend\n')
     await expect.poll(() => storedEdit(page, 'src/a.ts')).toBe('x\nONE\nTWO\nTHREE\ny\nkeep\nend\n')
@@ -58,7 +58,7 @@ test('in a pull request in edit mode, an arrow reverts a change, Undo brings it 
     await expect(page.locator('#diff-count')).toHaveText('No differences')
 })
 
-test('the unified view has the arrows too, in its gutter; Ctrl-click on a modified change appends', async ({page}) => {
+test('the unified view has IntelliJ\'s Revert buttons in its gutter, with no Append: Ctrl-click reverts too', async ({page}) => {
     const {url} = fakePr(page.github, 932, [{filename: 'src/a.ts', old: OLD, new: NEW}])
     await page.goto(url)
     await ready(page)
@@ -67,11 +67,14 @@ test('the unified view has the arrows too, in its gutter; Ctrl-click on a modifi
     await expect(page.locator('#uni-ed .jd-apply')).toHaveCount(0)
     await page.locator('#btn-edit').click()
     await expect(page.locator('#uni-ed .jd-apply')).toHaveCount(2)
-    await page.locator('#uni-ed .jd-apply').first().click({modifiers: ['Control']})
+    await expect(page.locator('#uni-ed .jd-apply-revert')).toHaveCount(2)
     const text = () => page.evaluate(() => window.monaco.editor.getEditors().find((e) => e.getContainerDomNode().closest('#uni-ed .editor.modified')).getModel().getValue())
-    await expect.poll(text).toBe('x\nONE\nTWO\nTHREE\none\ntwo\nthree\ny\nkeep\nadded\nend\n')
+    await page.locator('#uni-ed .jd-apply').first().click({modifiers: ['Control']})
+    await expect.poll(text).toBe('x\none\ntwo\nthree\ny\nkeep\nadded\nend\n')
+    await expect(page.locator('#uni-ed .jd-apply')).toHaveCount(1)
     await page.keyboard.press('ControlOrMeta+z')
     await expect.poll(text).toBe(NEW)
+    await expect(page.locator('#uni-ed .jd-apply')).toHaveCount(2)
     await page.locator('#uni-ed .jd-apply').first().click()
     await expect.poll(text).toBe('x\none\ntwo\nthree\ny\nkeep\nadded\nend\n')
     await expect(page.locator('#uni-ed .jd-apply')).toHaveCount(1)
@@ -95,7 +98,7 @@ test('a branch file in edit mode: an arrow reverts a change, and selected lines 
     await page.keyboard.press('Control+Alt+r')
     expect(await sideText(page, 'R')).toBe('export const version = 1\nexport const a = 1\n')
     // the rest, with the arrow
-    await clickArrow(page, 'R', 1, {point: true})
+    await clickArrow(page, 'R', 1)
     expect(await sideText(page, 'R')).toBe('export const version = 1\n')
     await expect(page.locator('#diff-count')).toHaveText('No differences')
     await expect(page.locator('#tree .tr-file[data-file="src/index.ts"]')).not.toHaveClass(/edited/)

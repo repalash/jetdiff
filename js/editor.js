@@ -148,7 +148,8 @@ export function applyThemeCss(theme) {
     root.dataset.theme = theme.dark ? 'dark' : 'light'
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', u.bg)
     Object.assign(DIFF_COLORS, d)
-    Object.assign(EDITOR_COLORS, e)
+    // the divider's icons (sbs.js) as the page's own, and their hover box as a button's
+    Object.assign(EDITOR_COLORS, e, {icon: u.fg, hover: u.button})
 }
 
 /** Applies a theme to the page and to Monaco. Open models keep their old tokens until the caller reopens the file. */

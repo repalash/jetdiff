@@ -803,12 +803,16 @@ button.branch:hover, button.branch.open { background: var(--bg-hover); }
 .menu-star { color: var(--accent); }
 .menu-star .ic, .menu-html .ic { display: inline-block; vertical-align: -2px; width: 13px; height: 13px; margin-right: 4px; }
 .menu:focus { outline: none; }
-/* the arrows that apply a change to the other side in Monaco's diff editor (apply.js), as IntelliJ's: », «, and Append
-   while Ctrl or ⌘ is held; the side-by-side viewer draws its own on its divider (sbs.js) */
-.monaco-editor .jd-apply { cursor: pointer; background: var(--fg); opacity: .7;
-    -webkit-mask: var(--jd-arrow) center / 12px 12px no-repeat; mask: var(--jd-arrow) center / 12px 12px no-repeat;
-    --jd-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='M3 3l4 4-4 4M8 3l4 4-4 4' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
-.monaco-editor .jd-apply:hover { opacity: 1; }
-.monaco-editor .jd-apply-l { --jd-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='M11 3L7 7l4 4M6 3L2 7l4 4' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
-.jd-append .monaco-editor .jd-apply-mod { --jd-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='M3 3v6h8M8 6l3 3-3 3' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
-.jd-append .monaco-editor .jd-apply-mod.jd-apply-l { --jd-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='M11 3v6H3M6 6L3 9l3 3' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+/* the arrows that apply a change to the other side in Monaco's diff editor (apply.js): IntelliJ's icons (expui/diff
+   arrowRight@14x14, arrow@14x14, and while Ctrl or ⌘ is held Append's arrowRightDown and arrowLeftDown; in the unified
+   view revert@14x14 and expui/actions/checked, its 16px drawn on 14), in the page's icon colour; the side-by-side viewer
+   draws the same on its divider (sbs.js) */
+.monaco-editor .jd-apply { cursor: pointer; background: var(--icon); border-radius: 4px;
+    -webkit-mask: var(--jd-arrow) center / 14px 14px no-repeat; mask: var(--jd-arrow) center / 14px 14px no-repeat;
+    --jd-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='M7.5 11.5L12 7L7.5 2.5M2.5 11.5L7 7L2.5 2.5' fill='none' stroke='black' stroke-linecap='round'/%3E%3C/svg%3E"); }
+.monaco-editor .jd-apply:hover { background: var(--fg-strong); }
+.monaco-editor .jd-apply-l { --jd-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='M6.5 2.5L2 7L6.5 11.5M11.5 2.5L7 7L11.5 11.5' fill='none' stroke='black' stroke-linecap='round'/%3E%3C/svg%3E"); }
+.jd-append .monaco-editor .jd-apply-mod { --jd-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='M11.5 4.5V11.5H4.5M8.5 1.5V8.5H1.5' fill='none' stroke='black' stroke-linecap='round'/%3E%3C/svg%3E"); }
+.jd-append .monaco-editor .jd-apply-mod.jd-apply-l { --jd-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='M2.5 4.5V11.5H9.5M5.5 1.5V8.5H12.5' fill='none' stroke='black' stroke-linecap='round'/%3E%3C/svg%3E"); }
+.monaco-editor .jd-apply-revert { --jd-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='M4.66659 12.5H9.45825C11.6444 12.5 13.4166 10.7278 13.4166 8.54167C13.4166 6.35554 11.6444 4.58333 9.45825 4.58333H0.5M0.5 4.58333L4.5 0.5M0.5 4.58333L4.5 8.5' fill='none' stroke='black' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+.monaco-editor .jd-apply-accept { --jd-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2.5 8.25L6 11.75L13.5 4.25' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }

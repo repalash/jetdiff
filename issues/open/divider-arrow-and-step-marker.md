@@ -1,6 +1,6 @@
-# The divider's « next to the step marker »
+# The divider's apply arrow next to the step marker »
 
-On the side-by-side viewer's divider, the arrow into the left side of a change sits at the right end of the connectors,
-just left of the right side's line numbers, where a step's `»` marker is drawn (js/sbs.js `draw`): on the line a step
-went to, the two read `« »`. A smaller arrow, or the marker moved (it could go in the number column's own left edge), would
-read better.
+The apply arrows sit in icon columns outside the line numbers, as in IntelliJ: » left of the left numbers, « right of
+the right ones (js/sbs.js `_arrows`). A step's `»` marker is drawn just left of the numbers of the side it went to
+(`draw`): on the left side that is right after the icon column, so on a line with both the two read `» »`, the marker
+smaller and dimmer. Check what IntelliJ marks on the line a step went to (if anything beyond the caret) and follow it.

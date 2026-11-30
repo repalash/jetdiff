@@ -3,9 +3,17 @@ import {caretLine, centredTop, changeFrom, normalizeChanges, StepOrigin} from '.
 import {appendKey} from './apply.js'
 import {pointTip} from './tooltip.js'
 
-// an arrow's box on the divider, and how far from its middle a touch still hits it (a mouse: the box's own half-width,
-// as the two arrows of a change are 16px apart)
-const ARROW = 14, TOUCH_HIT = 16
+// IntelliJ's diff icons (expui/diff arrow@14x14, arrowRight@14x14, arrowLeftDown@14x14, arrowRightDown@14x14), drawn on
+// a 14px box: «, », and Append's arrows that turn down under the other side's lines
+const ICONS = {
+    L: new Path2D('M6.5 2.5L2 7L6.5 11.5M11.5 2.5L7 7L11.5 11.5'),
+    R: new Path2D('M7.5 11.5L12 7L7.5 2.5M2.5 11.5L7 7L2.5 2.5'),
+    appendL: new Path2D('M2.5 4.5V11.5H9.5M5.5 1.5V8.5H12.5'),
+    appendR: new Path2D('M11.5 4.5V11.5H4.5M8.5 1.5V8.5H1.5'),
+}
+// an icon's box, the gutter column it takes beside the line numbers of the side it applies from (as IntelliJ's editor
+// gutter shows it, between the text and the numbers), and how far from its middle a touch still hits it
+const ARROW = 14, ICON_COL = 18, TOUCH_HIT = 16
 
 /** Maps a fractional 0-based line position from one side to the other through the changes, piecewise linearly. */
 function mapPosition(changes, x, fromLeft) {
@@ -210,39 +218,41 @@ export class SideBySideViewer {
         this.right.updateOptions({readOnly: !on, domReadOnly: !on})
         this.left.updateOptions({readOnly: !left, domReadOnly: !left})
         this.root.classList.toggle('editable', !!on)
+        const moved = this.targets.L !== !!left || this.targets.R !== !!on
         this.targets = {L: !!left, R: !!on}
         this.titles = titles
         this.hover = null
+        if (moved && this.left.getModel()) this._layoutDivider()
         this.draw()
     }
 
     /**
-     * The arrows: one into each editable side on every change, at the top of the change on the side it applies from,
-     * as IntelliJ draws them on that side's gutter: [{i, to, x, y}], `x`, `y` the middle of each.
+     * The arrows: one into each editable side on every change, on the line its text starts at on the side it applies
+     * from (IntelliJ's gutter operation at the fragment's start offset: for a side with no lines of the change, the line
+     * after them, the last line at the end), in that side's icon column: [{i, to, x, y}], `x`, `y` the middle of each.
      */
     _arrows() {
         if (this.one || this.highlight === 'none' || !(this.targets.L || this.targets.R)) return []
-        const lh = this.lineHeight, H = this.canvas.clientHeight
+        const lh = this.lineHeight, H = this.canvas.clientHeight, W = this.canvas.clientWidth
         const sL = this.left.getScrollTop(), sR = this.right.getScrollTop()
-        // a change's first line, or the boundary between lines of a change that has none on this side; one before the
-        // first line on the first line, as the boundary there is the canvas's edge
-        const at = (a, b, scroll) => (b > a || a === 0 ? a * lh + lh / 2 : a * lh) - scroll
+        const nL = this.left.getModel().getLineCount(), nR = this.right.getModel().getLineCount()
+        const at = (line, count, scroll) => Math.min(line, count - 1) * lh + lh / 2 - scroll
         const out = []
         this.changes.forEach((c, i) => {
             if (this.targets.R) {
-                const y = at(c.l0, c.l1, sL)
-                if (y > -lh && y < H + lh) out.push({i, to: 'R', x: this.numW + ARROW / 2 + 2, y})
+                const y = at(c.l0, nL, sL)
+                if (y > -lh && y < H + lh) out.push({i, to: 'R', x: ICON_COL / 2, y})
             }
             if (this.targets.L) {
-                const y = at(c.r0, c.r1, sR)
-                if (y > -lh && y < H + lh) out.push({i, to: 'L', x: this.numW + this.curveW - ARROW / 2 - 2, y})
+                const y = at(c.r0, nR, sR)
+                if (y > -lh && y < H + lh) out.push({i, to: 'L', x: W - ICON_COL / 2, y})
             }
         })
         return out
     }
 
     _arrowAt(x, y, touch) {
-        const rx = touch ? TOUCH_HIT : ARROW / 2 + 1, ry = touch ? TOUCH_HIT : this.lineHeight / 2
+        const rx = touch ? TOUCH_HIT : ICON_COL / 2, ry = touch ? TOUCH_HIT : this.lineHeight / 2
         let best = null
         for (const a of this._arrows()) {
             const d = Math.abs(a.x - x) + Math.abs(a.y - y)
@@ -251,38 +261,22 @@ export class SideBySideViewer {
         return best
     }
 
-    /** IntelliJ's arrow icons: », «, or (append) an arrow that turns down under the other side's lines. */
+    /** IntelliJ's icon of an arrow, with its hover box (as its gutter icons' hover). */
     _drawArrow(ctx, {i, to, x, y}) {
-        const hover = this.hover?.i === i && this.hover?.to === to
-        if (hover) {
-            ctx.fillStyle = EDITOR_COLORS.selection
+        if (this.hover?.i === i && this.hover?.to === to) {
+            ctx.fillStyle = EDITOR_COLORS.hover
             ctx.beginPath()
-            ctx.roundRect(x - ARROW / 2 - 1, y - ARROW / 2 - 1, ARROW + 2, ARROW + 2, 3)
+            ctx.roundRect(x - ARROW / 2 - 2, y - ARROW / 2 - 2, ARROW + 4, ARROW + 4, 4)
             ctx.fill()
         }
-        const d = to === 'R' ? 1 : -1
-        ctx.strokeStyle = EDITOR_COLORS.fg
-        ctx.globalAlpha = hover ? 1 : 0.7
-        ctx.lineWidth = 1.5
+        const append = this.mod.held() && this.changes[i].type === 'mod'
+        ctx.save()
+        ctx.translate(Math.round(x - ARROW / 2), Math.round(y - ARROW / 2))
+        ctx.strokeStyle = EDITOR_COLORS.icon
+        ctx.lineWidth = 1
         ctx.lineCap = 'round'
-        ctx.lineJoin = 'round'
-        ctx.beginPath()
-        if (this.mod.held() && this.changes[i].type === 'mod') {
-            ctx.moveTo(x - 4 * d, y - 4)
-            ctx.lineTo(x - 4 * d, y + 2)
-            ctx.lineTo(x + 4 * d, y + 2)
-            ctx.moveTo(x + 1 * d, y - 1)
-            ctx.lineTo(x + 4 * d, y + 2)
-            ctx.lineTo(x + 1 * d, y + 5)
-        } else {
-            for (const o of [-3, 2]) {
-                ctx.moveTo(x + (o - 2) * d, y - 4)
-                ctx.lineTo(x + (o + 2) * d, y)
-                ctx.lineTo(x + (o - 2) * d, y + 4)
-            }
-        }
-        ctx.stroke()
-        ctx.globalAlpha = 1
+        ctx.stroke(ICONS[append ? (to === 'R' ? 'appendR' : 'appendL') : to])
+        ctx.restore()
     }
 
     _layoutDivider() {
@@ -291,11 +285,16 @@ export class SideBySideViewer {
         const charW = this.fontSize * 0.6
         this.numW = Math.ceil(digits * charW + 16)
         this.curveW = 34
-        const w = this.numW * 2 + this.curveW
+        // the icon columns of the arrows, outside the line numbers: into the right side from the left one's, and back
+        this.iconL = this.targets.R ? ICON_COL : 0
+        this.iconR = this.targets.L ? ICON_COL : 0
+        this.leftW = this.iconL + this.numW
+        this.rightW = this.numW + this.iconR
+        const w = this.leftW + this.curveW + this.rightW
         this.canvas.style.width = w + 'px'
         this.root.style.setProperty('--jd-divw', w + 'px')
         // the right header starts at the right line numbers, as in the IDE
-        this.root.querySelector('.sbs-head').style.gridTemplateColumns = `minmax(0,1fr) ${this.numW + this.curveW}px ${this.numW}px minmax(0,1fr)`
+        this.root.querySelector('.sbs-head').style.gridTemplateColumns = `minmax(0,1fr) ${this.leftW + this.curveW}px ${this.rightW}px minmax(0,1fr)`
     }
 
     setOptions({syncScroll, highlight}) {
@@ -405,7 +404,7 @@ export class SideBySideViewer {
         ctx.fillRect(W - 1, 0, 1, H)
         const lh = this.lineHeight
         const sL = this.left.getScrollTop(), sR = this.right.getScrollTop()
-        const nW = this.numW, x0 = nW, x1 = W - nW
+        const x0 = this.leftW, x1 = W - this.rightW
         const yL = (line) => line * lh - sL
         const yR = (line) => line * lh - sR
 
@@ -443,7 +442,7 @@ export class SideBySideViewer {
             }
         }
         drawNums(this.left, this.emptyL, sL, x0 - 8, 'right')
-        drawNums(this.right, this.emptyR, sR, W - 8, 'right')
+        drawNums(this.right, this.emptyR, sR, W - this.iconR - 8, 'right')
         for (const a of this._arrows()) this._drawArrow(ctx, a)
         // the line a step went to, as in the IDE: a » before its number, until the user scrolls or moves the caret
         if (this.origin.from === 'step' && this.stepSide && !this.one) {
@@ -453,7 +452,7 @@ export class SideBySideViewer {
             ctx.font = `${this.fontSize - 3}px ${this.fontFamily}`
             ctx.textAlign = 'left'
             ctx.fillStyle = EDITOR_COLORS.lineNumberCaret
-            ctx.fillText('»', left ? 1 : x1 + 1, line * lh - (left ? sL : sR) + lh / 2 + 0.5)
+            ctx.fillText('»', left ? this.iconL + 1 : x1 + 1, line * lh - (left ? sL : sR) + lh / 2 + 0.5)
         }
     }
 

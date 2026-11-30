@@ -106,10 +106,11 @@ Search Everywhere (⌘/Ctrl+Shift+A its actions, ⌘/Ctrl+P its files), ⌘/Ctrl
 local folder ⌘S/Ctrl+S is Save All.
 
 Where a side of a diff can be edited (a pull request's or a branch's file in edit mode, a folder's file against its first
-read, either side of two folders compared), each change has an arrow on the divider (in the unified view, in the gutter)
-into that side, as in IntelliJ: it replaces that side's lines of the change with the other side's (*Revert* where the
-left side is the file before your edits, else *Accept*); with Ctrl (or ⌘) held, the arrow of a changed block turns into
-*Append*, which puts the other side's lines after this side's. The keys do the same for the change the caret is in, or
+read, either side of two folders compared), each change has an arrow into that side, as in IntelliJ: » beside the left
+line numbers, « beside the right ones, on the line the change starts at on the side it comes from. It replaces that
+side's lines of the change with the other side's (*Revert* where the left side is the file before your edits, else
+*Accept*); with Ctrl (or ⌘) held, the arrow of a changed block turns into *Append*, which puts the other side's lines
+after this side's. The unified view has IntelliJ's Revert and Accept (✓) buttons in its gutter instead, with no Append. The keys do the same for the change the caret is in, or
 the changes the selection touches: *Accept Left Side* (Revert) ⌃⌘→ on a Mac, Ctrl+Alt+R elsewhere, and *Accept Right
 Side* ⌃⌘←, Ctrl+Alt+A, in either keymap; with lines selected inside a change, only those apply, as IntelliJ applies part
 of a change (the left side's lines selected go in ahead of the right side's lines, and the lines selected on the side

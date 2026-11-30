@@ -120,9 +120,11 @@ export function appendKey(fn) {
 }
 
 /**
- * The arrows of Monaco's diff editor `de`, in the glyph margin (the line decorations hold its + and −) of the side each
- * applies from, as IntelliJ draws them; the unified view shows the right side's editor only, with both. `onApply(i, to,
- * append)`.
+ * The arrows of Monaco's diff editor `de`, in the glyph margin (the line decorations hold its + and −): in the aligned
+ * view on the line each change starts at on the side it applies from, as IntelliJ's side-by-side viewer (caretLine); in
+ * the unified view, as IntelliJ's (UnifiedDiffChangeUi), Revert and Accept with no Append, in the one editor it shows, on
+ * the change's first line there. IntelliJ's is the first deleted line; Monaco shows deleted lines in a view zone, which
+ * has no glyph margin, so a change with lines on the right has them on its first one. `onApply(i, to, append)`.
  */
 export class DiffArrows {
     constructor(monaco, de, onApply) {
@@ -142,7 +144,7 @@ export class DiffArrows {
                 if (i === undefined) return
                 e.event.preventDefault()
                 e.event.stopPropagation()
-                onApply(i, to, (e.event.ctrlKey || e.event.metaKey) && this.changes[i]?.type === 'mod')
+                onApply(i, to, !this.inline && (e.event.ctrlKey || e.event.metaKey) && this.changes[i]?.type === 'mod')
             })
         }
     }
@@ -153,6 +155,7 @@ export class DiffArrows {
      */
     update(changes, {targets, titles, inline}) {
         this.changes = changes
+        this.inline = inline
         const marks = {L: [], R: []}
         this.at = {L: new Map(), R: new Map()}
         const {Range, editor: {GlyphMarginLane}} = this.monaco
@@ -162,7 +165,8 @@ export class DiffArrows {
                 const ed = inline ? 'R' : other(to)
                 const line = caretLine(this.eds[ed], c, ed)
                 marks[ed].push({range: new Range(line, 1, line, 1), options: {
-                    glyphMarginClassName: `jd-apply jd-apply-${to === 'R' ? 'r' : 'l'}${c.type === 'mod' ? ' jd-apply-mod' : ''}`,
+                    glyphMarginClassName: inline ? `jd-apply jd-apply-${to === 'R' ? 'revert' : 'accept'}`
+                        : `jd-apply jd-apply-${to === 'R' ? 'r' : 'l'}${c.type === 'mod' ? ' jd-apply-mod' : ''}`,
                     glyphMarginHoverMessage: {value: titles[to]},
                     glyphMargin: {position: to === 'R' ? GlyphMarginLane.Right : GlyphMarginLane.Left},
                 }})

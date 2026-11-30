@@ -178,15 +178,15 @@ export const sideText = (page, side) => page.evaluate((s) => {
 }, side)
 
 /**
- * Clicks the arrow into the side `to` of the change whose first line (0-based, on the side it applies from) is `line`, in
- * the side-by-side viewer at the top of its scroll. `point`: that side has no lines there (the arrow is on the boundary).
+ * Clicks the arrow into the side `to` of the change that starts at the 0-based line `line` of the side it applies from (a
+ * side with no lines of it: the line after them), in the side-by-side viewer at the top of its scroll.
  */
-export async function clickArrow(page, to, line, {point = false, modifiers = []} = {}) {
+export async function clickArrow(page, to, line, {modifiers = []} = {}) {
     const box = await page.locator('#view-sbs .sbs-divider').boundingBox()
-    // the divider: the line numbers of each side, and the 34px of the connectors between them (sbs.js)
-    const numW = (box.width - 34) / 2
-    const x = to === 'R' ? numW + 9 : numW + 25
-    const y = line * 20 + (point ? 0 : 10)
+    // the 18px icon column outside the line numbers of the side the change applies from (sbs.js), on the line of that
+    // side the change starts at
+    const x = to === 'R' ? 9 : box.width - 9
+    const y = line * 20 + 10
     await page.mouse.move(box.x + x, box.y + y)
     await page.mouse.click(box.x + x, box.y + y, {modifiers})
 }
