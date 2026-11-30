@@ -2,6 +2,7 @@ import {DIFF_COLORS, diffFill, EDITOR_COLORS, fullWidthSelection, HOVER} from '.
 import {caretLine, centredTop, changeFrom, normalizeChanges, StepOrigin} from './steps.js'
 import {appendKey} from './apply.js'
 import {pointTip} from './tooltip.js'
+import {UnchangedFolds} from './folding.js'
 
 // IntelliJ's diff icons (expui/diff arrow@14x14, arrowRight@14x14, arrowLeftDown@14x14, arrowRightDown@14x14), drawn on
 // a 14px box: «, », and Append's arrows that turn down under the other side's lines
@@ -14,6 +15,9 @@ const ICONS = {
 // an icon's box, the gutter column it takes beside the line numbers of the side it applies from (as IntelliJ's editor
 // gutter shows it, between the text and the numbers), and how far from its middle a touch still hits it
 const ARROW = 14, ICON_COL = 18, TOUCH_HIT = 16
+// DiffLineSeparatorRenderer's wave across a fold of unchanged lines: a quarter of its period (the divider's 30px / 6), its
+// half height, and the gap it keeps for antialiasing
+const STEP = 5, WAVE_H = 3, WAVE_GAP = 1, PERIOD = 4 * STEP
 
 /** Maps a fractional 0-based line position from one side to the other through the changes, piecewise linearly. */
 function mapPosition(changes, x, fromLeft) {
@@ -44,6 +48,7 @@ export class SideBySideViewer {
         this.titles = {L: '', R: ''} // what an arrow into each side says
         this.onApply = null // (change index, side applied to, append)
         this.hover = null // the arrow under the pointer: {i, to}
+        this.collapse = false // Collapse Unchanged Fragments
 
         container.innerHTML = `
             <div class="sbs">
@@ -127,6 +132,8 @@ export class SideBySideViewer {
             )
         }
         this.origin = new StepOrigin(monaco, [this.left, this.right], () => { this._requestDraw(); this.onMove?.() })
+        this.folds = new UnchangedFolds(monaco, {L: this.left, R: this.right}, () => this._requestDraw())
+        this.folds.setLineHeight(lineHeight)
         this.decoL = this.left.createDecorationsCollection()
         this.decoR = this.right.createDecorationsCollection()
         this.resizeObs = new ResizeObserver(() => this.draw())
@@ -135,7 +142,10 @@ export class SideBySideViewer {
         this._arrowEvents()
     }
 
-    /** The arrows' pointer events: hover (with a tip, as IntelliJ's), and a click or a tap that applies. */
+    /**
+     * The divider's pointer events: an arrow's hover (with a tip, as IntelliJ's) and a click or a tap that applies; a
+     * fold's row, which expands it as its line in the editors does.
+     */
     _arrowEvents() {
         const cv = this.canvas
         let timer = 0, hideTip = null
@@ -145,16 +155,17 @@ export class SideBySideViewer {
             hideTip = null
             if (!this.hover) return
             this.hover = null
-            cv.style.cursor = ''
             this._requestDraw()
         }
         cv.addEventListener('pointermove', (e) => {
             const hit = this._arrowAt(e.offsetX, e.offsetY, e.pointerType !== 'mouse')
+            const fold = hit ? null : this._foldAt(e.offsetX, e.offsetY)
+            this.folds.setHover(fold?.block ?? null)
+            cv.style.cursor = hit || fold ? 'pointer' : ''
             if (hit?.i === this.hover?.i && hit?.to === this.hover?.to) return
             unhover()
             if (!hit) return
             this.hover = hit
-            cv.style.cursor = 'pointer'
             this._requestDraw()
             if (e.pointerType !== 'mouse') return
             timer = setTimeout(() => {
@@ -162,13 +173,28 @@ export class SideBySideViewer {
                 hideTip = pointTip(r.left + hit.x, r.top + hit.y + ARROW / 2, this._title(hit))
             }, 300)
         })
-        cv.addEventListener('pointerleave', unhover)
+        cv.addEventListener('pointerleave', () => {
+            unhover()
+            this.folds.setHover(null)
+            cv.style.cursor = ''
+        })
         cv.addEventListener('click', (e) => {
             const hit = this._arrowAt(e.offsetX, e.offsetY, e.pointerType && e.pointerType !== 'mouse')
+            const fold = hit ? null : this._foldAt(e.offsetX, e.offsetY)
             unhover()
+            cv.style.cursor = ''
+            if (fold) return this.folds.expand(fold.block)
             if (!hit) return
             this.onApply?.(hit.i, hit.to, (e.ctrlKey || e.metaKey) && this.changes[hit.i].type === 'mod')
         })
+    }
+
+    /** The fold whose row of the divider is at (x, y): the left side's on its half, the right's on the other. */
+    _foldAt(x, y) {
+        if (!this.folds.active) return null
+        const side = x < this.leftW + this.curveW / 2 ? 'L' : 'R'
+        const line = this.folds.yToLine(side, y + this._ed(side).getScrollTop())
+        return this.folds.foldAt(side, Math.floor(line))
     }
 
     _title({i, to}) {
@@ -183,6 +209,7 @@ export class SideBySideViewer {
         this.cur = -1
         // before the models change: a scroll on the way must not read the old caret
         this.origin.from = 'scroll'
+        this.folds.clear()
         this.left.setModel(original)
         this.right.setModel(modified)
         this.emptyL = original.getValueLength() === 0
@@ -196,6 +223,7 @@ export class SideBySideViewer {
         this.headRight.innerHTML = one ? '' : labels.right || ''
         this._layoutDivider()
         this._decorate()
+        this._fold(false)
         this.left.setScrollPosition({scrollTop: 0, scrollLeft: 0})
         this.right.setScrollPosition({scrollTop: 0, scrollLeft: 0})
         this.draw()
@@ -207,6 +235,8 @@ export class SideBySideViewer {
         this.cur = Math.min(this.cur, this.changes.length - 1)
         this._layoutDivider()
         this._decorate()
+        // the folds follow the changes, those expanded staying so
+        this._fold(true)
         this.draw()
     }
 
@@ -236,15 +266,15 @@ export class SideBySideViewer {
         const lh = this.lineHeight, H = this.canvas.clientHeight, W = this.canvas.clientWidth
         const sL = this.left.getScrollTop(), sR = this.right.getScrollTop()
         const nL = this.left.getModel().getLineCount(), nR = this.right.getModel().getLineCount()
-        const at = (line, count, scroll) => Math.min(line, count - 1) * lh + lh / 2 - scroll
+        const at = (side, line, count, scroll) => this._y(side, Math.min(line, count - 1)) + lh / 2 - scroll
         const out = []
         this.changes.forEach((c, i) => {
             if (this.targets.R) {
-                const y = at(c.l0, nL, sL)
+                const y = at('L', c.l0, nL, sL)
                 if (y > -lh && y < H + lh) out.push({i, to: 'R', x: ICON_COL / 2, y})
             }
             if (this.targets.L) {
-                const y = at(c.r0, nR, sR)
+                const y = at('R', c.r0, nR, sR)
                 if (y > -lh && y < H + lh) out.push({i, to: 'L', x: W - ICON_COL / 2, y})
             }
         })
@@ -297,14 +327,34 @@ export class SideBySideViewer {
         this.root.querySelector('.sbs-head').style.gridTemplateColumns = `minmax(0,1fr) ${this.leftW + this.curveW}px ${this.rightW}px minmax(0,1fr)`
     }
 
-    setOptions({syncScroll, highlight}) {
+    setOptions({syncScroll, highlight, collapse}) {
         if (syncScroll !== undefined) this.syncScroll = syncScroll
         if (highlight !== undefined && highlight !== this.highlight) {
             this.highlight = highlight
-            if (this.left.getModel()) this._decorate()
+            if (this.left.getModel()) {
+                this._decorate()
+                this._fold(true)
+            }
+        }
+        // IntelliJ's toggle collapses all the unchanged fragments, or expands them all
+        if (collapse !== undefined && collapse !== this.collapse) {
+            this.collapse = collapse
+            if (this.left.getModel()) this._fold(false)
         }
         this.draw()
     }
+
+    /**
+     * Folds the unchanged lines when Collapse Unchanged Fragments is on (`keep`: those expanded stay expanded): not in an
+     * added or deleted file, which has none, nor with no highlighting, where IntelliJ has no changes to fold around.
+     */
+    _fold(keep) {
+        if (this.collapse && !this.one && this.highlight !== 'none') this.folds.install(this.changes, keep)
+        else this.folds.clear()
+    }
+
+    /** The y of fractional 0-based line `line` of `side` in its editor's content, the folds counted. */
+    _y(side, line) { return this.folds.lineToY(side, line) }
 
     _decorate() {
         if (this.highlight === 'none') {
@@ -369,11 +419,11 @@ export class SideBySideViewer {
     _sync(fromSide, toSide) {
         const a = this._ed(fromSide), b = this._ed(toSide)
         const h = a.getLayoutInfo().height
-        const lh = this.lineHeight
-        const center = (a.getScrollTop() + h / 2) / lh
+        // through the folds: a fold's zone maps to the other side's fold of the same lines
+        const center = this.folds.yToLine(fromSide, a.getScrollTop() + h / 2)
         const mapped = mapPosition(this.changes, center, fromSide === 'L')
         const maxTop = Math.max(0, b.getScrollHeight() - b.getLayoutInfo().height)
-        const top = Math.round(Math.min(maxTop, Math.max(0, mapped * lh - h / 2)))
+        const top = Math.round(Math.min(maxTop, Math.max(0, this._y(toSide, mapped) - h / 2)))
         const left = a.getScrollLeft()
         if (Math.abs(b.getScrollTop() - top) < 1 && Math.abs(b.getScrollLeft() - left) < 1) return
         this.expect[toSide] = {top, left: Math.min(left, Math.max(0, b.getScrollWidth() - b.getLayoutInfo().contentWidth))}
@@ -407,8 +457,8 @@ export class SideBySideViewer {
         const lh = this.lineHeight
         const sL = this.left.getScrollTop(), sR = this.right.getScrollTop()
         const x0 = this.leftW, x1 = W - this.rightW
-        const yL = (line) => line * lh - sL
-        const yR = (line) => line * lh - sR
+        const yL = (line) => this._y('L', line) - sL
+        const yR = (line) => this._y('R', line) - sR
 
         for (const c of this.highlight === 'none' ? [] : this.changes) {
             let a0 = yL(c.l0), a1 = yL(c.l1), b0 = yR(c.r0), b1 = yR(c.r1)
@@ -431,20 +481,26 @@ export class SideBySideViewer {
 
         ctx.font = `${this.fontSize - 1}px ${this.fontFamily}`
         ctx.textBaseline = 'middle'
-        const drawNums = (ed, empty, s, x, align) => {
+        // a fold's row has no number, as IntelliJ hides it
+        const drawNums = (side, empty, s, x, align) => {
             if (empty) return
+            const ed = this._ed(side), folds = this.folds.shown(side)
             const caret = ed.hasWidgetFocus() || ed === this.lastFocused ? ed.getPosition()?.lineNumber - 1 : -1
             const count = ed.getModel().getLineCount()
-            const first = Math.max(0, Math.floor(s / lh))
-            const last = Math.min(count, Math.ceil((s + H) / lh))
+            const first = Math.max(0, Math.floor(this.folds.yToLine(side, s)))
+            const last = Math.min(count, Math.ceil(this.folds.yToLine(side, s + H)))
             ctx.textAlign = align
+            let f = 0
             for (let i = first; i < last; i++) {
+                while (f < folds.length && folds[f].e <= i) f++
+                if (f < folds.length && folds[f].s <= i) { i = folds[f].e - 1; continue }
                 ctx.fillStyle = i === caret ? EDITOR_COLORS.lineNumberCaret : EDITOR_COLORS.lineNumber
-                ctx.fillText(String(i + 1), x, i * lh - s + lh / 2 + 0.5)
+                ctx.fillText(String(i + 1), x, this._y(side, i) - s + lh / 2 + 0.5)
             }
         }
-        drawNums(this.left, this.emptyL, sL, x0 - 8, 'right')
-        drawNums(this.right, this.emptyR, sR, W - this.iconR - 8, 'right')
+        drawNums('L', this.emptyL, sL, x0 - 8, 'right')
+        drawNums('R', this.emptyR, sR, W - this.iconR - 8, 'right')
+        this._drawFolds(ctx, W, H, x0, x1, sL, sR)
         for (const a of this._arrows()) this._drawArrow(ctx, a)
         // the line a step went to, as in the IDE: a » before its number, until the user scrolls or moves the caret
         if (this.origin.from === 'step' && this.stepSide && !this.one) {
@@ -454,8 +510,95 @@ export class SideBySideViewer {
             ctx.font = `${this.fontSize - 3}px ${this.fontFamily}`
             ctx.textAlign = 'left'
             ctx.fillStyle = EDITOR_COLORS.lineNumberCaret
-            ctx.fillText('»', left ? this.iconL + 1 : x1 + 1, line * lh - (left ? sL : sR) + lh / 2 + 0.5)
+            ctx.fillText('»', left ? this.iconL + 1 : x1 + 1, this._y(this.stepSide, line) - (left ? sL : sR) + lh / 2 + 0.5)
         }
+    }
+
+    /**
+     * The folds' waves on the divider (DiffLineSeparatorRenderer): across each side's line numbers, from the wave in its
+     * editor, and joined over the curves between them (drawConnectorLine), bolder on the fold under the pointer; and
+     * where the editors start theirs, so that a wave runs on unbroken from one editor to the other.
+     */
+    _drawFolds(ctx, W, H, x0, x1, sL, sR) {
+        if (!this.folds.active) return
+        const lh = this.lineHeight
+        // the waves in the editors: a period starts where the divider's ends (or begins), whatever the scroll
+        const phase = (side, origin) => {
+            const ed = this._ed(side), {contentLeft} = ed.getLayoutInfo(), el = ed.getContainerDomNode()
+            const mod = (v) => ((v % PERIOD) + PERIOD) % PERIOD
+            const m = mod(origin) + 'px', c = mod(origin - contentLeft + ed.getScrollLeft()) + 'px'
+            if (el.style.getPropertyValue('--jd-wave-m') !== m) el.style.setProperty('--jd-wave-m', m)
+            if (el.style.getPropertyValue('--jd-wave-c') !== c) el.style.setProperty('--jd-wave-c', c)
+        }
+        // the divider's wave crosses its edges at the middle of the line, going down from the left and coming up to the right
+        phase('L', this.left.getLayoutInfo().width + x0 - STEP)
+        phase('R', x1 - 3 * STEP - W)
+        const top = (y) => y + (lh - 2 * WAVE_H - 2 * WAVE_GAP) / 2
+        const wave = (from, to, y, origin) => {
+            ctx.save()
+            ctx.beginPath()
+            ctx.rect(from, y, to - from, lh)
+            ctx.clip()
+            ctx.beginPath()
+            const up = top(y) + WAVE_GAP, mid = up + WAVE_H, low = mid + WAVE_H, dx = STEP / 2
+            for (let x = origin - Math.ceil((origin - from) / PERIOD) * PERIOD; x < to; x += PERIOD) {
+                ctx.moveTo(x, up)
+                ctx.quadraticCurveTo(x + STEP - dx, up, x + STEP, mid)
+                ctx.quadraticCurveTo(x + 2 * STEP - dx, low, x + 2 * STEP, low)
+                ctx.quadraticCurveTo(x + 3 * STEP - dx, low, x + 3 * STEP, mid)
+                ctx.quadraticCurveTo(x + 4 * STEP - dx, up, x + 4 * STEP, up)
+            }
+            ctx.stroke()
+            ctx.restore()
+        }
+        const visible = (y) => y > -lh && y < H
+        const L = this.folds.shown('L'), R = this.folds.shown('R')
+        const right = new Map(R.map((f) => [f.block, f])), left = new Set(L.map((f) => f.block))
+        ctx.strokeStyle = EDITOR_COLORS.wave
+        for (const f of L) {
+            const r = right.get(f.block), a = f.top - sL, b = r ? r.top - sR : null
+            if (!visible(a) && !(r && visible(b))) continue
+            ctx.lineWidth = f.block === this.folds.hover ? 2 : 1
+            wave(0, x0, a, x0 - STEP)
+            if (!r) continue
+            wave(x1, W, b, x1 - 3 * STEP)
+            this._connector(ctx, x0, x1, a, b)
+        }
+        for (const r of R) {
+            if (left.has(r.block) || !visible(r.top - sR)) continue
+            ctx.lineWidth = r.block === this.folds.hover ? 2 : 1
+            wave(x1, W, r.top - sR, x1 - 3 * STEP)
+        }
+    }
+
+    /** DiffLineSeparatorRenderer.drawConnectorLine: the wave over the divider from the fold at y1 to the one at y2. */
+    _connector(ctx, x1, x2, y1, y2) {
+        const step = STEP, height = WAVE_H, lh = this.lineHeight
+        const align = (lh - 2 * height - 2 * WAVE_GAP) / 2 + height + WAVE_GAP
+        y1 += align
+        y2 += align
+        ctx.beginPath()
+        ctx.moveTo(x1, y1)
+        if (Math.abs(y2 - y1) / Math.abs(x2 - x1) < 0.2) {
+            const mx = (x1 + x2) / 2, my = (y1 + y2) / 2
+            if (x2 - x1 > 5 * step) {
+                ctx.quadraticCurveTo(x1 + step * 0.5, y1 + height, x1 + step, y1 + height)
+                ctx.quadraticCurveTo(x1 + step * 1.5, y1 + height, x1 + step * 2, my)
+                ctx.quadraticCurveTo(x1 + step * 2.5, my - height, mx, my - height)
+                ctx.quadraticCurveTo(x2 - step * 2.5, my - height, x2 - step * 2, my)
+                ctx.quadraticCurveTo(x2 - step * 1.5, y2 + height, x2 - step, y2 + height)
+                ctx.quadraticCurveTo(x2 - step * 0.5, y2 + height, x2, y2)
+            } else {
+                ctx.quadraticCurveTo(mx, my + 2 * height, x2, y2)
+            }
+        } else if (y1 > y2) {
+            ctx.bezierCurveTo(x1 + step * 0.125, y1 + height * 0.125, x1 + step * 0.125, y1 + height * 0.5, x1 + step * 0.5, y1 + height * 0.5)
+            ctx.bezierCurveTo(x2 - step * 2, y1 + height * 0.5, x2 - step * 2, y2 + 2 * height * 2, x2, y2)
+        } else {
+            ctx.bezierCurveTo(x1 + step * 2, y1 + 2 * height * 2, x1 + step * 2, y2 + height * 0.5, x2 - step * 0.5, y2 + height * 0.5)
+            ctx.bezierCurveTo(x2 - step * 0.125, y2 + height * 0.5, x2 - step * 0.125, y2 + height * 0.125, x2, y2)
+        }
+        ctx.stroke()
     }
 
     get count() { return this.changes.length }
@@ -477,7 +620,7 @@ export class SideBySideViewer {
         else if (from === 'caret') i = changeFrom(this.changes, editor === this.left ? 'L' : 'R', editor.getPosition().lineNumber - 1, dir)
         else {
             const side = this._userSide(), ed = this._ed(side), top = ed.getScrollTop()
-            i = changeFrom(this.changes, side, top < 1 && dir > 0 ? -1 : (top + ed.getLayoutInfo().height / 2) / this.lineHeight, dir)
+            i = changeFrom(this.changes, side, top < 1 && dir > 0 ? -1 : this.folds.yToLine(side, top + ed.getLayoutInfo().height / 2), dir)
         }
         return i >= 0 && i < this.changes.length ? i : -1
     }
@@ -530,6 +673,7 @@ export class SideBySideViewer {
         if (keep >= 0) requestAnimationFrame(() => this.goTo(keep))
         this.fontSize = fontSize
         this.lineHeight = lineHeight
+        this.folds.setLineHeight(lineHeight)
         this.root.style.setProperty('--jd-lh', lineHeight + 'px')
         this.left.updateOptions({fontSize, lineHeight})
         this.right.updateOptions({fontSize, lineHeight})
@@ -543,6 +687,7 @@ export class SideBySideViewer {
         this.resizeObs.disconnect()
         this.disposables.forEach((d) => d.dispose())
         this.origin.dispose()
+        this.folds.dispose()
         this.left.dispose()
         this.right.dispose()
         this.root.remove()

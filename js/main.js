@@ -136,7 +136,10 @@ const SETTING_EFFECTS = {
     syncScroll: () => state.sbs?.setOptions({syncScroll: settings.syncScroll}),
     ignore: () => reopenFile(true),
     highlight: () => applyHighlight(),
-    collapseUnchanged: () => applyMonacoOptions(),
+    collapseUnchanged: () => {
+        applyMonacoOptions()
+        state.sbs?.setOptions({collapse: settings.collapseUnchanged})
+    },
     wordWrap: () => applyMonacoOptions(),
 }
 
@@ -1673,7 +1676,7 @@ function settingsMenu(anchor) {
         {html: 'Highlighting Differences'},
         hl('lines'), hl('words'), hl('none'),
         '-',
-        toggle('collapseUnchanged', 'Collapse Unchanged Fragments', renderer() !== 'monaco'),
+        toggle('collapseUnchanged', 'Collapse Unchanged Fragments'),
         toggle('wordWrap', 'Soft-Wrap', renderer() !== 'monaco'),
         {label: 'Markdown Files as Preview', checked: settings.mdPreview, action: toggleMdPreview},
         '-',
@@ -4743,7 +4746,7 @@ function ensureSbs() {
         state.sbs = new SideBySideViewer($('#view-sbs'), state.monaco, {fontSize: fontSize(), lineHeight: lineHeight(), fontFamily: FONT})
         state.sbs.onMove = () => updateToolbar()
         state.sbs.onApply = (i, to, append) => applyDiff(to, {at: i, append})
-        state.sbs.setOptions({syncScroll: settings.syncScroll, highlight: settings.highlight})
+        state.sbs.setOptions({syncScroll: settings.syncScroll, highlight: settings.highlight, collapse: settings.collapseUnchanged})
         attachEditor(state.sbs.left)
         attachEditor(state.sbs.right)
     }

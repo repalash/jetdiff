@@ -146,6 +146,9 @@ function onColor(hexColor) {
 /** Sets the page's colors (CSS variables) for a theme; works before Monaco loads. */
 export function applyThemeCss(theme) {
     const u = theme.ui, e = theme.editor, d = theme.diff, st = theme.status
+    // the wave across a fold of unchanged lines (folding.js): DIFF_SEPARATOR_WAVE, which Material's schemes leave to the
+    // schemes they are based on, Darcula's and Default's
+    const wave = theme.dark ? '#555555' : '#d0d0d0'
     const a = (c, alpha) => (c.length === 7 ? c + alpha : c)
     const vars = {
         '--bg': u.bg, '--bg2': u.cs, '--bg-hover': u.button, '--bg-sel-focus': u.table,
@@ -153,7 +156,7 @@ export function applyThemeCss(theme) {
         '--popup-sel': u.selBg, '--fg': u.fg, '--fg-strong': u.white, '--fg-dim': u.text, '--fg-faint': u.dis,
         '--accent': u.accent, '--accent-bg': a(u.accent, '30'), '--on-accent': onColor(u.accent.slice(0, 7)),
         '--icon': u.fg, '--icon-dim': u.text, '--added': st.added, '--modified': st.modified, '--deleted': st.deleted,
-        '--renamed': u.blue, '--danger': u.red, '--ed-bg': e.bg, '--sel': e.selection,
+        '--renamed': u.blue, '--danger': u.red, '--ed-bg': e.bg, '--wave': wave, '--sel': e.selection,
         '--hover-border': u.hoverBorder, '--on-border': u.onBorder,
         // a modified block on the new side (and where one side shows), and on the old (diffFill)
         '--d-mod': d.modified || d.inserted, '--d-mod-w': d.modifiedWord || d.insertedWord,
@@ -167,7 +170,7 @@ export function applyThemeCss(theme) {
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', u.bg)
     Object.assign(DIFF_COLORS, d)
     // the divider's icons (sbs.js) as the page's own, and their hover box as a button's
-    Object.assign(EDITOR_COLORS, e, {icon: u.fg, hover: u.button})
+    Object.assign(EDITOR_COLORS, e, {icon: u.fg, hover: u.button, wave})
 }
 
 /** Applies a theme to the page and to Monaco. Open models keep their old tokens until the caller reopens the file. */
