@@ -7,6 +7,8 @@ import {test, expect, ready, PR} from './fixture.js'
 import {FILES, ROOT} from '../tools/site.mjs'
 
 test.use({serviceWorkers: 'allow'})
+// one at a time: two wrangler dev started at once can both take workerd's internal socket ("Address already in use")
+test.describe.configure({mode: 'default'})
 
 const FILE = 'plugins/cloud/src/auth/CloudAuth.ts'
 const MARK = '// release B'
