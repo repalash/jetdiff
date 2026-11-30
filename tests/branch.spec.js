@@ -85,6 +85,14 @@ test('a file of a branch is edited against its head and committed to the branch,
     expect(b.head).toBe(NEW)
     await expect(row(page, 'src/index.ts')).not.toHaveClass(/edited/)
     expect(await storedEdits(page)).toBeUndefined()
+
+    // Undo moves the branch back, and the edit is one again
+    github.writes.length = 0
+    await page.locator('.toast-action', {hasText: 'Undo'}).click()
+    await expect(row(page, 'src/index.ts')).toHaveClass(/edited/)
+    expect(writes(github).map((w) => [w.path, w.body])).toEqual([[`${R}/git/refs/heads/${segments(BRANCH)}`, {sha: HEAD, force: true}]])
+    expect(b.head).toBe(HEAD)
+    await expect.poll(() => storedEdits(page)).toEqual({head: HEAD, files: {'src/index.ts': 'export const version = 1 // edited\n'}})
 })
 
 test('a GitHub tree or blob path opens the branch it names, the longest that matches, at the folder or the file', async ({page}) => {
@@ -252,7 +260,7 @@ test('read-only: without write access the files say so, and a push GitHub refuse
     await page.locator('#cmt-go').click()
     await expect(page.locator('#cmt-err')).toContainText(`GitHub refused the push: ${BRANCH} is a protected branch`)
     await expect(page.locator('#cmt-err')).toContainText('Protected branch update failed')
-    expect(Object.keys((await storedEdits(page)).files)).toEqual(['src/index.ts'])
+    await expect.poll(async () => Object.keys((await storedEdits(page))?.files || {})).toEqual(['src/index.ts'])
 })
 
 test('offline, a branch not opened before says it is not saved for offline', async ({page}) => {

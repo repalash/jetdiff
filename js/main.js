@@ -441,7 +441,8 @@ function showLanding(error = null, retry = null) {
                 <div class="land-main">
                     <p class="land-pitch">Code changes in an IDE-style side-by-side diff.</p>
                     <p class="dim">Open a pull request, a commit or a compare from GitHub: a tree of the changed files, whole files
-                    with highlighting, the commits, the conversation and quick edits. On any device, online or offline.</p>
+                    with highlighting, the commits, the conversation and quick edits; or a branch, to edit its files and commit. On any
+                    device, online or offline.</p>
                     <form id="open-form" class="land-form">
                         <input id="open-input" placeholder="https://github.com/owner/repo/pull/123" autocomplete="off" spellcheck="false" autofocus>
                         <button class="btn btn-primary" type="submit">Open</button>
@@ -1348,7 +1349,7 @@ const byName = (a, b) => a.localeCompare(b, undefined, {sensitivity: 'base', num
 
 async function branchPopup(anchor) {
     const w = state.where
-    if (!w) return
+    if (!w) return state.cs?.pr && toast('The repository of this pull request\'s branch is gone: it has no branches to list', 'info', 5000)
     const id = state.branchPopupId = (state.branchPopupId || 0) + 1
     const current = w.branch
     const query = () => $('#menu .menu-search input')?.value || ''
@@ -1368,7 +1369,7 @@ async function branchPopup(anchor) {
         ].filter(Boolean)
         const rec = recent.filter((n) => !known || known.has(n)).slice(0, 5)
         if (rec.length) items.push('-', {html: 'Recent'}, ...rec.map((n) => item(n)))
-        items.push('-', {html: `Branches${list?.more ? ` <span class="dim">(the first ${list.items.length}: search to find others by name)</span>` : ''}`})
+        items.push('-', {html: `Branches${list?.more ? ` <span class="dim">(the first ${list.items.length}: GitHub has more, which open from their links)</span>` : ''}`})
         if (error) items.push({label: `Could not list the branches: ${esc(errorText(error))}`, disabled: true})
         else if (!list) items.push({label: 'Loading…', disabled: true})
         else {
@@ -1476,7 +1477,7 @@ function openPrDialog() {
     const dlg = openDialog(`
         <form class="dlg" method="dialog">
             <h2>Open a pull request</h2>
-            <p class="dim">A GitHub pull request, commit or compare URL, or <code>owner/repo#123</code>.</p>
+            <p class="dim">A GitHub pull request, commit, compare or branch URL, or <code>owner/repo#123</code>.</p>
             <input id="op-url" placeholder="https://github.com/owner/repo/pull/123" autocomplete="off" spellcheck="false">
             <div class="dlg-err" id="op-err" hidden></div>
             <div class="dlg-actions"><span class="spacer"></span>
@@ -1486,7 +1487,7 @@ function openPrDialog() {
     $('form', dlg).onsubmit = (e) => {
         e.preventDefault()
         const t = parseTarget($('#op-url', dlg).value)
-        if (!t) return showError($('#op-err', dlg), 'Not a pull request, commit or compare link')
+        if (!t) return showError($('#op-err', dlg), 'Not a pull request, commit, compare or branch link')
         dlg.close()
         navigate(t)
     }
