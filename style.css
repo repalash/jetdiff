@@ -777,6 +777,17 @@ button.branch:hover, button.branch.open { background: var(--bg-hover); }
 .state-pill.st-protected { background: var(--accent-bg); color: var(--accent); }
 /* a branch: all its files, no Viewed marks */
 .branch-view .viewed-toggle, .branch-view .viewed-count { display: none; }
+/* a local folder, or two compared: no Viewed marks, no GitHub, no Shelf, no commit */
+.local-view .viewed-toggle, .local-view .viewed-count, .local-view #strip-prs, .local-view #btn-github, .local-view #btn-open-file,
+.local-view #stab-shelf { display: none; }
+.cmt.local .cmt-amend, .cmt.local #cmt-msg, .cmt.local #cmt-who, .cmt.local .cmt-actions, .cmt.local #cmt-shelve, .cmt.local #cmt-shelf { display: none; }
+.cmt.local .cmt-bottom { height: auto; min-height: 0; }
+.cmt-local { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; font-size: 12.5px; color: var(--fg); overflow-wrap: anywhere; }
+.cmt-local .btn { height: 28px; font-size: 12.5px; }
+.cmt-local .btn:disabled { opacity: .45; cursor: default; filter: none; }
+.cmt-err .btn { margin-left: 4px; color: var(--fg-strong); }
+.cmt-err > div + div { margin-top: 4px; }
+.land-local { display: flex; flex-direction: column; gap: 6px; }
 .tr-wait { cursor: default; font-size: 12px; }
 .tr-wait:hover { background: none; }
 .mdp-file { display: contents; }

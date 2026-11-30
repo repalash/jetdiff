@@ -10,13 +10,24 @@ export const TS_LANGUAGES = new Set(['typescript', 'tsx', 'javascript', 'jsx'])
 // resolution maps an import of ./a.js to a.ts and finds index files, as the projects' own tools do
 const COMPILER_OPTIONS = {target: 99, module: 99, moduleResolution: 100, jsx: 1, allowJs: true, allowNonTsExtensions: true, noEmit: true}
 
-/** Where a model's files come from, by its URI's root (scheme://authority): {owner, repo, ref, models: Set<uri>}. */
+/**
+ * Where a model's files come from, by its URI's root (scheme://authority): {ref, read(path), list(dir), models: Set<uri>},
+ * `list` giving the names in a folder (a Set).
+ */
 const roots = new Map()
 const rootKey = (uri) => `${uri.scheme}://${uri.authority}`
 
-/** Makes the TS service read the imports of models under `uri`'s root at `ref` of owner/repo. */
-export function addRoot(uri, source) {
-    roots.set(rootKey(uri), {...source, models: new Set(), loaded: new Map()})
+/**
+ * Makes the TS service read the imports of models under `uri`'s root at `ref`: of owner/repo, or from `read` and `list`
+ * (a local folder).
+ */
+export function addRoot(uri, {owner, repo, ref, read, list}) {
+    roots.set(rootKey(uri), {
+        ref,
+        read: read || ((path) => getFileContent(owner, repo, ref, path)),
+        list: list || ((dir) => listDirectory(owner, repo, ref, dir)),
+        models: new Set(), loaded: new Map(),
+    })
 }
 
 /** Disposes what was loaded for `uri`'s root. */
@@ -65,7 +76,7 @@ const dirOf = (p) => p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : ''
 /** The first of `paths` that is a file at the root's commit, or null. */
 async function existing(root, paths) {
     for (const p of paths) {
-        const names = await listDirectory(root.owner, root.repo, root.ref, dirOf(p)).catch(() => null)
+        const names = await root.list(dirOf(p)).catch(() => null)
         if (names?.has(p.slice(p.lastIndexOf('/') + 1))) return p
     }
     return null
@@ -82,7 +93,7 @@ async function loadImports(monaco, base, root, path, text, depth, re = IMPORT) {
                 if (!file) return
                 const uri = base.with({path: '/' + file})
                 if (monaco.editor.getModel(uri)) return
-                const c = await getFileContent(root.owner, root.repo, root.ref, file).catch(() => null)
+                const c = await root.read(file).catch(() => null)
                 if (!c || c.binary || monaco.editor.getModel(uri) || !roots.has(rootKey(base))) return
                 monaco.editor.createModel(c.text, 'plaintext', uri)
                 root.models.add(uri)

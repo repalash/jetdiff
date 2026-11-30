@@ -471,6 +471,10 @@ export function targetToParams(t) {
     else if (t.type === 'compare') p.set('compare', `${t.owner}/${t.repo}/${t.base}${compareDots(t)}${t.head}`)
     else if (t.kind === 'repo') p.set('repo', `${t.owner}/${t.repo}`)
     else if (t.type === 'branch') p.set(t.spec ? t.kind : 'branch', `${t.owner}/${t.repo}/${t.spec || t.branch}`)
+    else if (t.type === 'folder') {
+        p.set('folder', t.name)
+        if (t.with) p.set('with', t.with)
+    }
     return p
 }
 
@@ -538,8 +542,13 @@ export function paramsToTarget(params) {
         const [owner, repo, rest] = repoPath(r) || []
         return owner && !rest ? {type: 'branch', owner, repo, kind: 'repo'} : null
     }
+    // a local folder (`with`: compared with another): only this tab has it, by its name
+    const folder = params.get('folder'), other = params.get('with')
+    if (folder) return FOLDER_NAME.test(folder) && (!other || FOLDER_NAME.test(other)) ? {type: 'folder', name: folder, ...other && {with: other}} : null
     return null
 }
+
+const FOLDER_NAME = /^[^/\\\x00-\x1f]{1,255}$/
 
 /** Why the page's parameters open nothing, when they name a pull request, a commit or a compare that is not one; else ''. */
 export function targetParamsError(params) {
@@ -558,6 +567,7 @@ export function targetParamsError(params) {
         if (params.get(kind)) return `?${kind}=${params.get(kind)} is not a GitHub path: it takes owner/repo/branch${kind === 'tree' ? '[/folder]' : '/file'}`
     }
     if (params.get('repo')) return `?repo=${params.get('repo')} is not a repository: it takes owner/repo`
+    if (params.get('folder')) return `?folder=${params.get('folder')} is not a folder's name: it takes a name without slashes`
     return ''
 }
 
@@ -853,10 +863,7 @@ export function forgetLoaded(owner, repo) {
 /** Why a text can not be written back as it was read, else null: Monaco evens out mixed line endings. */
 const mixedLineEndings = (text) => text.includes('\r\n') && /(^|[^\r])\n/.test(text)
 
-/**
- * The content of `path` at `ref`: `{text, size, readOnly?}` or `{binary: true, size, blob}`. `readOnly`: why an edit
- * could not keep the rest of the file as it is ('not UTF-8', 'mixed line endings').
- */
+/** The content of `path` at `ref`, as decodeContent gives it. */
 export function getFileContent(owner, repo, ref, path, {signal} = {}) {
     const url = `${API}/repos/${owner}/${repo}/contents/${path.split('/').map(encodeURIComponent).join('/')}?ref=${encodeURIComponent(ref)}`
     return memo(contentCache, url, async (signal) => {
@@ -866,20 +873,27 @@ export function getFileContent(owner, repo, ref, path, {signal} = {}) {
         const res = /^[0-9a-f]{40}$/.test(ref) && !SNAP ? await cachedFetch(CONTENTS_CACHE, url, load) : await load()
         // a pack's answer is for while GitHub cannot be reached: read again next time
         if (res.headers.get('x-jd-pack')) setTimeout(() => contentCache.delete(url))
-        const bytes = new Uint8Array(await res.arrayBuffer())
-        if (looksBinary(bytes)) return {binary: true, size: bytes.length, blob: new Blob([bytes])}
-        // a BOM stays in the text (Monaco keeps it aside), so a commit writes it back
-        let text, readOnly = null
-        try {
-            text = new TextDecoder('utf-8', {ignoreBOM: true, fatal: true}).decode(bytes)
-        } catch {
-            // shown with U+FFFD for what cannot be read; written back, those bytes would change
-            text = new TextDecoder('utf-8', {ignoreBOM: true}).decode(bytes)
-            readOnly = 'not UTF-8'
-        }
-        readOnly ??= mixedLineEndings(text) ? 'mixed line endings' : null
-        return {text, size: bytes.length, ...readOnly && {readOnly}}
+        return decodeContent(new Uint8Array(await res.arrayBuffer()))
     }, signal)
+}
+
+/**
+ * A file's bytes as the app shows them: `{text, size, readOnly?}` or `{binary: true, size, blob}`. `readOnly`: why an
+ * edit could not keep the rest of the file as it is ('not UTF-8', 'mixed line endings').
+ */
+export function decodeContent(bytes) {
+    if (looksBinary(bytes)) return {binary: true, size: bytes.length, blob: new Blob([bytes])}
+    // a BOM stays in the text (Monaco keeps it aside), so a commit writes it back
+    let text, readOnly = null
+    try {
+        text = new TextDecoder('utf-8', {ignoreBOM: true, fatal: true}).decode(bytes)
+    } catch {
+        // shown with U+FFFD for what cannot be read; written back, those bytes would change
+        text = new TextDecoder('utf-8', {ignoreBOM: true}).decode(bytes)
+        readOnly = 'not UTF-8'
+    }
+    readOnly ??= mixedLineEndings(text) ? 'mixed line endings' : null
+    return {text, size: bytes.length, ...readOnly && {readOnly}}
 }
 
 /** The names of the files and folders in the folder `dir` ('' for the root) at `ref`: a Set. */

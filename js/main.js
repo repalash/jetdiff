@@ -22,6 +22,7 @@ import {BACK, DECLARATION, DEFAULT_KEYMAP, FORWARD, keyLabel, KEYMAPS, MAC, regi
 import {attachGoTo, chooseDeclaration, choosing, nameAt} from './goto.js'
 import {familyOf, findDeclarations} from './declarations.js'
 import {addRoot, dropRoot, registerHover, TS_LANGUAGES, tsDefinitions} from './typescript.js'
+import {canWriteFolders, compareFolders, pickFolder} from './folder.js'
 import {baseName, esc, firstLine, githubUrl, plural, shortSha as short} from './util.js'
 
 const $ = (s, el = document) => el.querySelector(s)
@@ -32,14 +33,23 @@ const repoName = (r) => `${r.owner}/${r.repo}`
 const urlPath = (p) => p.split('/').map(encodeURIComponent).join('/')
 const dirName = (p) => p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : ''
 const prKey = (t, n = t.number) => `${t.owner}/${t.repo}#${n}`
-/** What keeps the open tabs from one load to the next: a pull request, or a branch. */
-const viewKey = (t) => t.type === 'branch' ? `${t.owner}/${t.repo}:${t.branch}` : prKey(t)
+/** What keeps the open tabs from one load to the next: a pull request, a branch or a folder. */
+const viewKey = (t) => t.type === 'branch' ? `${t.owner}/${t.repo}:${t.branch}` : t.type === 'folder' ? `folder:${t.name}\0${t.with || ''}` : prKey(t)
 const prHref = (r, n) => `?pr=${r.owner}/${r.repo}/${n}`
 const prState = (pr) => pr.merged_at ? 'merged' : pr.draft ? 'draft' : pr.state
 /** A PR's full changes, not one of its commits or a range of them. */
 const fullPr = (cs) => !!cs?.pr && !cs.commit && !cs.range
 /** A branch with all its files (`cs.branch`), not changes. */
 const isBranch = (cs) => !!cs?.branch
+/** A local folder with all its files (`cs.folder`, a LocalFolder), not changes. */
+const isFolder = (cs) => !!cs?.folder
+/** All the files of a branch or a folder, in the Project tree. */
+const isProject = (cs) => isBranch(cs) || isFolder(cs)
+const projectName = (cs) => cs.branch ? cs.branch.name : cs.folder.name
+/** A local folder or two compared, with no GitHub: `cs.local` {base, head}, each {read(path), names(dir)}. */
+const isLocal = (cs) => !!cs?.local
+// a folder view's edits: its LocalFolder keeps them in this tab, never stored
+const FOLDER_EDITS = 'folder'
 /** Edits show, and commit, on a PR's full changes and on a branch. */
 const editsShown = (cs) => fullPr(cs) || isBranch(cs)
 /**
@@ -272,11 +282,11 @@ const errorText = (e) => e.detail ? `${e.message} (${e.detail})` : e.message
 
 /**
  * What a load that failed shows where the view waits on it: `title` (HTML), the error ({message, detail?}) and Retry
- * (with `retry`).
+ * (with `retry`; a string names the button instead).
  */
 const failureHtml = (title, e, retry = true) => `${title}<div class="small">${esc(e.message)}</div>
     ${e.detail ? `<div class="dim small err-detail">${esc(e.detail)}</div>` : ''}
-    ${retry ? `<button type="button" class="btn btn-small retry">${icons.refresh} Retry</button>` : ''}`
+    ${retry ? `<button type="button" class="btn btn-small retry">${typeof retry === 'string' ? retry : `${icons.refresh} Retry`}</button>` : ''}`
 
 /** Makes the Retry button in `el` run `fn`. */
 function onRetry(el, fn) {
@@ -351,10 +361,12 @@ async function removeDeviceData() {
 /** Removes every edit not committed yet, of every branch. */
 function removeEdits() {
     clearTimeout(saveTimer)
+    try { localStorage.removeItem('jd.edits') } catch { /* no storage */ }
+    // a folder's edits are not stored: they stay
+    if (isFolder(state.cs)) return
     state.edits = new Map()
     state.added = new Set()
     state.editsBase = new Map()
-    try { localStorage.removeItem('jd.edits') } catch { /* no storage */ }
     renderEdits()
 }
 
@@ -399,6 +411,7 @@ function addRecent(target, title) {
 }
 function labelForTarget(t) {
     if (t.type === 'pr') return prKey(t)
+    if (t.type === 'folder') return t.with ? `${t.name} ↔ ${t.with}` : t.name
     if (t.kind === 'repo') return repoName(t)
     if (t.type === 'branch') return t.spec ? `${repoName(t)}/${t.kind}/${t.spec}` : `${repoName(t)}:${t.branch}`
     if (t.type === 'commit') return `${repoName(t)}@${short(t.sha)}`
@@ -442,14 +455,23 @@ function showLanding(error = null, retry = null) {
                 <div class="land-main">
                     <p class="land-pitch">Code changes in an IDE-style side-by-side diff.</p>
                     <p class="dim">Open a pull request, a commit or a compare from GitHub: a tree of the changed files, whole files
-                    with highlighting, the commits, the conversation and quick edits; or a branch, to edit its files and commit. On any
-                    device, online or offline.</p>
+                    with highlighting, the commits, the conversation and quick edits; or a branch, to edit its files and commit; or a
+                    folder of this device, to edit its files or compare it with another. On any device, online or offline.</p>
                     <form id="open-form" class="land-form">
                         <input id="open-input" placeholder="https://github.com/owner/repo/pull/123" autocomplete="off" spellcheck="false" autofocus>
                         <button class="btn btn-primary" type="submit">Open</button>
                     </form>
                     <p class="dim small">Also takes <code>owner/repo#123</code>, <code>owner/repo</code> (its default branch), commit URLs, compare URLs (<code>…/compare/main...feature</code>) and branch URLs (<code>…/tree/main</code>).</p>
-                    ${error ? `<div class="land-error" id="land-error">${failureHtml(esc(error.title), error, !!retry)}</div>` : ''}
+                    ${error ? `<div class="land-error" id="land-error">${failureHtml(esc(error.title), error, !!retry && (error.retryLabel || true))}</div>` : ''}
+                    <div class="land-local">
+                        <div class="land-row">
+                            <button class="btn" id="land-folder">${icons.folder} Open Folder…</button>
+                            <button class="btn btn-ghost" id="land-compare">${icons.sideBySide} Compare Folders…</button>
+                        </div>
+                        <p class="dim small" id="land-folder-mode">${canWriteFolders()
+                            ? 'A folder of this device: edit its files, saved to it as you type, or compare two folders. Nothing is uploaded.'
+                            : 'This browser opens a folder read-only (it cannot write to one: no File System Access API, as in Firefox, Safari and every browser on iPhone): edit its files here and download them, or compare two folders. Nothing is uploaded.'}</p>
+                    </div>
                     <div class="land-examples"><span class="dim small">Try an example</span>${EXAMPLES.map(([pr, lang]) => {
                         const [owner, repo, number] = pr.split('/')
                         return `<a class="land-chip" href="${esc(prHref({owner, repo}, number))}">${esc(prKey({owner, repo}, number))}<span>${lang}</span></a>`
@@ -496,6 +518,8 @@ function showLanding(error = null, retry = null) {
         go.onclick = signIn
     })
     $('#land-pack').onclick = () => pickPack()
+    $('#land-folder').onclick = () => openFolderDialog()
+    $('#land-compare').onclick = () => compareFoldersDialog()
     $('#land-agent-copy').onclick = async () => {
         try {
             await navigator.clipboard.writeText(AGENT_LINE)
@@ -571,6 +595,8 @@ const state = {
     shelfShown: null, // the shelved file shown against its current version: {id, path}
     shelfModels: null, // its two models, disposed when the next file shows
     editing: false, // edit mode: the right side (the PR head) is editable
+    inFolder: false, // a folder shows, whose files are edited as they show
+    editingElsewhere: false, // edit mode as it was before a folder showed
     editableFile: false,
     pristine: null, // the open file's text at the head
     back: [], // Go to Declaration's locations to go back to, and forward again
@@ -601,6 +627,8 @@ const navigateHere = (target) => navigate(target, currentFile()?.path)
 const prTarget = (number) => ({type: 'pr', owner: state.target.owner, repo: state.target.repo, number})
 
 function reloadTarget() {
+    if (isFolder(state.cs)) return reloadFolder()
+    if (state.cs?.folders) return runCompare(state.cs.folders.left, state.cs.folders.right)
     if (state.target) route(true)
 }
 
@@ -661,6 +689,16 @@ async function route(force = false) {
         return showLanding(why ? {title: 'This link opens nothing', message: why} : null)
     }
     if (target.spec || target.kind === 'repo') return openSpec(target)
+    if (target.type === 'folder' && !localChangeSet(target)) {
+        // what a folder's link names is not open in this tab (a reload, or a link from elsewhere): asked for again
+        history.replaceState(null, '', location.pathname)
+        state.cs = null
+        state.key = null
+        const two = !!target.with
+        return showLanding({title: two ? `Compare ${target.name} with ${target.with} again` : `Open ${target.name} again`,
+            message: `A page cannot open a folder of this device by itself, after a reload or from a link: ${two ? 'Compare Folders… asks for the two' : 'Open Folder… asks for it'} again.`,
+            retryLabel: two ? `${icons.sideBySide} Compare Folders…` : `${icons.folder} Open Folder…`}, two ? compareFoldersDialog : openFolderDialog)
+    }
     const file = params.get('file')
     const key = targetToParams(target).toString()
     if (!force && state.cs && state.key === key) {
@@ -698,6 +736,8 @@ async function openSpec(target) {
 }
 
 async function openTarget(target, file) {
+    // a folder left behind keeps its edits in this tab: what was typed last goes to its disk now
+    if (isFolder(state.cs)) saveFolder()
     const id = ++state.loadId
     // what the load before still asks GitHub for is not needed any more
     state.loadCtl?.abort()
@@ -735,11 +775,11 @@ async function openTarget(target, file) {
         $('#timeline-host').innerHTML = ''
     }
     state.tree.clear()
-    $('#tree').innerHTML = `<div class="tree-msg dim">Loading ${target.type === 'branch' ? 'files' : 'changes'}…</div>`
+    $('#tree').innerHTML = `<div class="tree-msg dim">Loading ${target.type === 'branch' || (target.type === 'folder' && !target.with) ? 'files' : 'changes'}…</div>`
     showMessage('')
     let cs
     try {
-        ;[cs] = await Promise.all([loadChangeSet(target, {signal}), ensureMonaco()])
+        ;[cs] = await Promise.all([target.type === 'folder' ? localChangeSet(target) : loadChangeSet(target, {signal}), ensureMonaco()])
     } catch (e) {
         if (id !== state.loadId) return
         setLoading(false)
@@ -753,8 +793,10 @@ async function openTarget(target, file) {
     // the change set is shown with its edits only: until then, a commit would put edits made on the previous head
     // onto this one
     const where = editWhereOf(cs)
-    const key = where && editsShown(cs) ? editKeyOf(where) : null
-    const attached = await attachEdits(where, key, cs.headSha, id, signal)
+    const key = isFolder(cs) ? FOLDER_EDITS : where && editsShown(cs) ? editKeyOf(where) : null
+    if (isFolder(cs)) flushEdits()
+    // a folder's edits are its own Map, shared with the view: Back and Forward find them as they were
+    const attached = isFolder(cs) ? {edits: cs.folder.edits, added: cs.folder.added} : await attachEdits(where, key, cs.headSha, id, signal)
     if (!attached) return
     state.cs = cs
     state.where = where
@@ -765,7 +807,13 @@ async function openTarget(target, file) {
     state.added = attached.added
     state.editsBase = new Map(attached.edits)
     state.ready = true
-    if (key && $('#cmt-amend')?.checked) loadHeadMessage().then(() => renderCommitPanel(false))
+    if (key && key !== FOLDER_EDITS && $('#cmt-amend')?.checked) loadHeadMessage().then(() => renderCommitPanel(false))
+    // a folder's files are edited as they show, as in the IDE; the pencil elsewhere stays as it was set there
+    if (isFolder(cs) !== state.inFolder) {
+        state.inFolder = isFolder(cs)
+        if (state.inFolder) state.editingElsewhere = state.editing
+        state.editing = state.inFolder || !!state.editingElsewhere
+    }
     const pk = viewKey(target)
     let tab = state.tab
     if (state.lastPr !== pk) {
@@ -776,12 +824,13 @@ async function openTarget(target, file) {
     setTreeFiles()
     renderEdits()
     changeSetNotices(cs)
-    addRecent(target, isBranch(cs) ? cs.branch.subject : cs.title)
-    document.title = isBranch(cs) ? `${cs.branch.name} · ${repoName(target)}` : `${cs.title} · ${labelForTarget(target)}`
+    // a folder cannot open again from a link: it is no recent
+    if (!isLocal(cs)) addRecent(target, isBranch(cs) ? cs.branch.subject : cs.title)
+    document.title = isBranch(cs) ? `${cs.branch.name} · ${repoName(target)}` : isLocal(cs) ? `${cs.title} · jetdiff` : `${cs.title} · ${labelForTarget(target)}`
     renderHeader()
     if (tab === 'timeline' && !$('#tab-timeline').hidden) openTimeline()
     else setTab(tab === 'log' && !$('#tab-log').hidden ? 'log' : 'changes')
-    if (isBranch(cs)) {
+    if (isProject(cs)) {
         state.viewed = new Set()
         renderViewed()
         if (file) return openPath(file)
@@ -789,11 +838,15 @@ async function openTarget(target, file) {
         const readme = state.order.findIndex((f) => /^readme(\.|$)/i.test(f.path))
         return readme >= 0 ? openFileAt(readme, false) : showNoFile()
     }
-    loadViewed(signal)
+    // two folders compared have no Viewed marks: they would be stored
+    if (isLocal(cs)) {
+        state.viewed = new Set()
+        renderViewed()
+    } else loadViewed(signal)
     if (!state.order.length) {
         setLoading(false)
         updateToolbar()
-        return showMessage('No changed files')
+        return showMessage(cs.folders ? `No differences: ${esc(cs.folders.left.name)} and ${esc(cs.folders.right.name)} have the same files` : 'No changed files')
     }
     const start = file ? state.order.findIndex((f) => f.path === file) : 0
     if (start < 0) addNote(`${file} is not among the changed files: the first one shows instead.`)
@@ -810,7 +863,7 @@ function viewFiles() {
     const listed = new Set(cs.files.map((f) => f.path))
     const extra = [...state.edits.keys()].filter((p) => !listed.has(p)).sort().map((path) => {
         const created = state.added.has(path)
-        return {path, status: created ? 'added' : isBranch(cs) ? '' : 'modified', additions: null, deletions: null, created}
+        return {path, status: created ? 'added' : isProject(cs) ? '' : 'modified', additions: null, deletions: null, created}
     })
     return extra.length ? [...cs.files, ...extra] : cs.files
 }
@@ -821,11 +874,11 @@ function setTreeFiles() {
     const open = currentFile()?.path
     const files = viewFiles()
     state.treeExtra = files.slice(cs.files.length).map((f) => `${f.status}:${f.path}`).join('\n')
-    state.tree.setFiles(files, isBranch(cs) ? {project: true, lazy: (cs.lazyDirs || []).map((d) => d.path), label: cs.repo} : {})
+    state.tree.setFiles(files, isProject(cs) ? {project: true, lazy: (cs.lazyDirs || []).map((d) => d.path), label: cs.repo} : {marks: !isLocal(cs)})
     state.order = state.tree.order
     state.index = open ? state.order.findIndex((f) => f.path === open) : -1
     if (!open || state.index >= 0 || state.shelfShown) return
-    if (!isBranch(cs) && state.order.length) openFileAt(0, false)
+    if (!isProject(cs) && state.order.length) openFileAt(0, false)
     else showNoFile()
 }
 
@@ -837,12 +890,12 @@ function showNoFile() {
     state.plain = false
     setLoading(false)
     applyEditable()
-    const br = state.cs?.branch
+    const name = isProject(state.cs) && projectName(state.cs)
     $('#file-pos').textContent = ''
     $('#st-lang').innerHTML = ''
     $('#st-stat').innerHTML = ''
-    if (br) $('#tab-label').textContent = br.name
-    showMessage(br ? `Choose a file of <b>${esc(br.name)}</b> in the Project tree${canEditPr() ? `, or make one with New File (${icons.newFile})` : ''}`
+    if (name) $('#tab-label').textContent = name
+    showMessage(name ? `Choose a file of <b>${esc(name)}</b> in the Project tree${canEditPr() ? `, or make one with New File (${icons.newFile})` : ''}`
         : 'No changed files')
 }
 
@@ -857,19 +910,20 @@ async function openPath(path, push = false) {
     }
     if (state.cs !== cs) return
     if (state.tree.hasDir(path)) state.tree.selectDir(path)
-    else addNote(`${path} is not in ${cs.branch.name}: no file or folder has this path.`)
+    else addNote(`${path} is not in ${projectName(cs)}: no file or folder has this path.`)
     showNoFile()
 }
 
-/** Reads the folder `path` of a branch whose tree GitHub listed in part; true once it is in the tree. */
+/** Reads the folder `path` of a local folder, or of a branch whose tree GitHub listed in part; true once it is in the tree. */
 async function loadFolder(path) {
     const cs = state.cs, d = cs?.lazyDirs?.find((x) => x.path === path)
     if (!d) return false
     try {
-        const {files, dirs} = await getTreeFiles(cs.owner, cs.repo, d.sha, path)
+        const {files, dirs} = isFolder(cs) ? await listFolder(cs.folder, path) : await getTreeFiles(cs.owner, cs.repo, d.sha, path)
         if (state.cs !== cs) return false
         cs.files.push(...files)
         cs.lazyDirs = [...cs.lazyDirs.filter((x) => x !== d), ...dirs]
+        cs.readDirs?.add(path)
         setTreeFiles()
         return true
     } catch (e) {
@@ -885,7 +939,8 @@ function changeSetNotices(cs) {
     const base = cs.pr?.base.ref
     const n = cs.incomplete, c = cs.commitsIncomplete
     state.notes = [
-        cs.lazyDirs && `${cs.branch.name} has too many files for GitHub to list at once: its folders are read as they open, and Search Everywhere finds the files of the folders read so far.`,
+        ...cs.notes || [],
+        cs.branch && cs.lazyDirs && `${cs.branch.name} has too many files for GitHub to list at once: its folders are read as they open, and Search Everywhere finds the files of the folders read so far.`,
         cs.noMergeBase && `GitHub did not give the merge base: the diff is against the tip of ${base}, not where the pull request branched off, so it can show changes made on ${base} since.`,
         n && (n.total ? `Showing ${n.shown} of ${n.total} changed files: GitHub lists at most ${n.limit}.`
             : `The list of files may be incomplete: GitHub lists at most ${n.limit}.`),
@@ -993,6 +1048,8 @@ function buildShell() {
                         </div>
                         <textarea id="cmt-msg" placeholder="Commit Message" spellcheck="true"></textarea>
                         <button class="cmt-who" id="cmt-who" title="Commit Options: author and committer"></button>
+                        <div class="cmt-local" id="cmt-local" hidden><span class="cmt-local-text" id="cmt-local-text"></span>
+                            <button class="btn btn-primary" id="cmt-save"></button></div>
                         <div class="cmt-err" id="cmt-err" hidden></div>
                         <div class="cmt-note dim" id="cmt-note" hidden></div>
                         <div class="cmt-actions">
@@ -1083,7 +1140,8 @@ function buildShell() {
     }
     $('#pr-clear').onclick = () => navigateHere({...state.target, commit: undefined})
     $('#strip-prs').onclick = () => setSidePanel(state.sidePanel === 'prs' ? 'changes' : 'prs')
-    $('#strip-commit').onclick = () => setSidePanel(commitWindow() ? 'changes' : state.commitTab)
+    // a folder has no Shelf
+    $('#strip-commit').onclick = () => setSidePanel(commitWindow() ? 'changes' : isLocal(state.cs) ? 'commit' : state.commitTab)
     $('#stab-commit').onclick = () => setSidePanel('commit')
     $('#stab-shelf').onclick = () => setSidePanel('shelf')
     $('#shelf-list').onclick = (e) => onShelfClick(e)
@@ -1105,6 +1163,11 @@ function buildShell() {
     $('#cmt-msg').oninput = () => renderCommitPanel(false)
     $('#cmt-msg').onkeydown = (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); doCommit() } }
     $('#cmt-go').onclick = () => doCommit()
+    $('#cmt-save').onclick = () => state.cs?.folder?.writable ? saveAll() : downloadEdits(checkedEdits())
+    $('#cmt-err').onclick = (e) => {
+        const b = e.target.closest('[data-overwrite]')
+        if (b) saveFolder([b.dataset.overwrite], {force: true, asked: true})
+    }
     $('#cmt-options').onclick = () => commitOptionsDialog()
     $('#cmt-shelf').onclick = () => setSidePanel('shelf')
     $('#cmt-who').onclick = () => commitOptionsDialog()
@@ -1149,6 +1212,13 @@ function buildShell() {
         const p = e.target.closest('.tl-path')
         if (p) { setTab('changes'); selectFile(p.dataset.path) }
     }
+    // a link to another file of a folder, in its Markdown
+    $('#view-md').addEventListener('click', (e) => {
+        const a = e.target.closest('a[data-local]')
+        if (!a) return
+        e.preventDefault()
+        selectFile(a.dataset.local)
+    })
     $('#btn-md-preview').onclick = () => {
         if (state.mdHeld) { state.mdShown.add(currentFile().path); return reopenFile(true) }
         if (state.mdFailed) { state.mdFailed = false; if (settings.mdPreview) return reopenFile(true) }
@@ -1268,11 +1338,15 @@ const commitCount = (cs) => cs.commitsIncomplete ? `${cs.commits.length} of ${pl
 
 function renderHeader() {
     const {cs, target} = state
-    const pr = cs.pr, br = cs.branch
-    const words = target.repo.replace(/[^a-zA-Z0-9]+/g, ' ').trim().split(' ')
+    const pr = cs.pr, br = cs.branch, local = isLocal(cs)
+    const words = cs.repo.replace(/[^a-zA-Z0-9]+/g, ' ').trim().split(' ')
     $('#proj-badge').textContent = words.slice(0, 2).map((w) => w[0]).join('').toUpperCase() || 'R'
-    $('#proj-name').textContent = target.repo
-    $('#proj').title = `${repoName(target)}: recent and other pull requests`
+    $('#proj-name').textContent = cs.repo
+    $('#proj').title = local ? `${cs.title}: open another folder or a pull request` : `${repoName(target)}: recent and other pull requests`
+    document.body.classList.toggle('local-view', local)
+    if (local) return renderLocalHeader()
+    $('#strip-commit').title = 'Commit and Shelf (edits made here)'
+    $('#stab-commit').textContent = 'Commit'
     const ref = pr ? pr.head.ref : br?.name
     $('#branch').hidden = !ref
     $('#branch').innerHTML = ref ? `${icons.branch}<span>${esc(ref)}</span>` : ''
@@ -1319,6 +1393,7 @@ function renderHeader() {
 }
 
 const OPEN_ANOTHER_ITEM = {label: `${icons.folder} Open Another Pull Request…`, action: openPrDialog}
+const OPEN_FOLDER_ITEM = {label: `${icons.folder} Open Folder…`, action: () => openFolderDialog()}
 
 function showPrList() {
     setSidePanel('prs')
@@ -1328,14 +1403,17 @@ function showPrList() {
 function projectMenu(anchor) {
     const cur = state.target ? targetToParams(state.target).toString() : ''
     const rec = recents().filter((r) => r.key !== cur).slice(0, 8)
+    const local = isLocal(state.cs)
     openMenu(anchor, [
-        {label: `${icons.pr} Pull Requests of ${esc(state.target.repo)}`, action: showPrList},
+        !local && {label: `${icons.pr} Pull Requests of ${esc(state.target.repo)}`, action: showPrList},
         OPEN_ANOTHER_ITEM,
+        OPEN_FOLDER_ITEM,
+        isFolder(state.cs) && {label: `${icons.sideBySide} Compare with Folder…`, action: () => compareWithFolder()},
         ...(rec.length ? ['-', {html: 'Recent'}] : []),
         ...rec.map((r) => ({label: `${esc(r.title || r.label)}<div class="menu-sub">${esc(r.label)}</div>`, action: () => go('?' + r.key)})),
         '-',
         {label: 'Start Page', action: () => go('./')},
-    ])
+    ].filter(Boolean))
 }
 
 // The branch popup, as the IDE's VCS branch popup: the current branch's actions, the branches opened here before, and every
@@ -1564,6 +1642,7 @@ function appMenu(anchor) {
         {html: 'GitHub'},
         {label: `${icons.lock} ${signedIn() ? 'Signed in with GitHub…' : getToken() ? 'Token saved: change or remove…' : 'Sign In or Add a Token…'}`, action: tokenDialog},
         OPEN_ANOTHER_ITEM,
+        OPEN_FOLDER_ITEM,
         {label: `${icons.download} Offline: Download and Saved Data…`, action: offlineDialog},
         '-',
         {label: `Double Shift: Search Everywhere · F7 / ⇧F7: differences · ${FILE_KEYS[1]} / ${FILE_KEYS[0]}: files · V: viewed · ${shortcut(settings.keymap, DECLARATION)}, ${MOD}click: declaration`, disabled: true},
@@ -1572,7 +1651,7 @@ function appMenu(anchor) {
 
 function openOnGitHubItems() {
     const f = currentFile(), cs = state.cs, t = state.target
-    if (!f || !cs) return []
+    if (!f || !cs || isLocal(cs)) return []
     const blob = (sha, path) => () => window.open(`https://github.com/${t.owner}/${t.repo}/blob/${urlPath(sha)}/${urlPath(path)}`, '_blank', 'noopener')
     if (isBranch(cs)) return f.created ? [] : [{label: `${icons.external} Open on GitHub <span class="dim">${esc(cs.branch.name)}</span>`, action: blob(cs.branch.name, f.path)}]
     const items = []
@@ -1809,7 +1888,7 @@ async function toggleViewed(file, viewed) {
 function selectFile(path, push = true) {
     const i = state.order.findIndex((f) => f.path === path)
     if (i >= 0) return openFileAt(i, push)
-    if (isBranch(state.cs)) return openPath(path, push)
+    if (isProject(state.cs)) return openPath(path, push)
 }
 
 /** Opens the next (dir 1) or previous (-1) file; `land`: at its first difference (its last, going back), as a step does. */
@@ -1827,6 +1906,11 @@ function reopenFile(keepScroll = true) {
 /** A file's content at `ref`; `signal` stops waiting for it (fileLoad). */
 async function contentOf(ref, path, signal) {
     if (!ref) return {text: ''}
+    const local = state.cs?.local
+    if (local) {
+        if (!local[ref]) throw new Error(`${path} is not in the folders shown`)
+        return local[ref].read(path)
+    }
     return getFileContent(state.target.owner, state.target.repo, ref, path, {signal})
 }
 
@@ -1880,7 +1964,10 @@ function headTagsHtml(f) {
     const t = state.fileText
     if (!f || t?.path !== f.path) return ''
     const edited = state.edits.has(f.path)
-    let html = edited ? '<span class="tag tag-ed" title="Edited here and not committed yet">edited here</span>' : ''
+    const folder = state.cs?.folder
+    let html = edited ? `<span class="tag tag-ed" title="${folder ? 'Edited here: not as it was first read' : 'Edited here and not committed yet'}">edited here</span>` : ''
+    const failed = folder?.errors.get(f.path)
+    if (failed) html += `<span class="tag tag-ro" title="${esc(failed.message)}">not saved</span>`
     if (f.status === 'added' || f.status === 'removed') return html
     const c = hiddenChange(t.old, edited ? state.edits.get(f.path) : t.new)
     if (c.whitespace) html += '<span class="tag tag-note" title="Only spaces, tabs or indentation changed">whitespace only</span>'
@@ -1903,6 +1990,8 @@ async function openFileAt(i, push = true, keepScroll = false, land = 0) {
     const f = state.order[i]
     if (!f) return
     disarmStep()
+    // as in the IDE, leaving a file saves it
+    if (isFolder(state.cs) && f.path !== currentFile()?.path) saveFolder()
     const id = ++state.fileLoadId
     state.shelfShown = null
     state.index = i
@@ -1914,12 +2003,12 @@ async function openFileAt(i, push = true, keepScroll = false, land = 0) {
         history.replaceState(null, '', '?' + withTabs(p).toString())
     }
     const {cs} = state
-    const br = cs.branch
-    $('#tab-label').textContent = state.target.type === 'pr' ? `Diff for Pull Request #${state.target.number}` : br ? baseName(f.path) : `Changes: ${baseName(f.path)}`
+    const br = cs.branch, project = isProject(cs)
+    $('#tab-label').textContent = state.target.type === 'pr' ? `Diff for Pull Request #${state.target.number}` : project ? baseName(f.path) : `Changes: ${baseName(f.path)}`
     $('#tab-label').title = f.path
     $('#file-pos').textContent = `${i + 1}/${state.order.length} files`
     $('#st-lang').innerHTML = `${fileIcon(f.path)}<span>${esc(languageName(languageForPath(f.path)))}</span>`
-    $('#st-stat').innerHTML = br ? '' : `<span class="add">+${esc(f.additions ?? '?')}</span> <span class="del">−${esc(f.deletions ?? '?')}</span>`
+    $('#st-stat').innerHTML = project || isLocal(cs) ? '' : `<span class="add">+${esc(f.additions ?? '?')}</span> <span class="del">−${esc(f.deletions ?? '?')}</span>`
 
     renderViewed()
     state.editableFile = false
@@ -1955,7 +2044,7 @@ async function openFileAt(i, push = true, keepScroll = false, land = 0) {
     state.fileText = orig.binary || mod.binary ? null : {path: f.path, old: orig.text, new: mod.text}
     const editable = canEdit(f) && !mod.readOnly
     const roTag = readOnlyTag(f, mod)
-    const labels = {
+    const labels = isLocal(cs) ? localLabels(f, editable, roTag) : {
         left: `${icons.lock}<span class="sha">${added ? '∅' : short(cs.baseSha) || '∅'}</span><span class="path">${esc(origPath)}</span>`
             + (br && !added ? `<span class="dim">${esc(br.name)}</span>` : ''),
         right: br ? (editable ? '' : icons.lock) + '<span class="dim">Your version</span>' + (added ? '<span class="tag tag-add">new file</span>' : '')
@@ -1973,8 +2062,9 @@ async function openFileAt(i, push = true, keepScroll = false, land = 0) {
         setLoading(false)
         return showBinary(f, orig, mod)
     }
-    // a file of a branch with no edit shows on its own, as in the editor; editing it, or its edit, shows as a diff
-    if (br && !f.created && !state.edits.has(f.path) && !(editable && state.editing)) {
+    // a file of a branch or a folder with no edit shows on its own, as in the editor; its edit shows as a diff, and so
+    // does editing a branch's (a folder's is edited on its own, then shows as a diff)
+    if (project && !f.created && !state.edits.has(f.path) && (isFolder(cs) || !(editable && state.editing))) {
         state.editableFile = editable
         return showBranchFile(f, mod, id, keepScroll, roTag)
     }
@@ -1997,9 +2087,8 @@ async function openFileAt(i, push = true, keepScroll = false, land = 0) {
     if (edited) modified.setValue(state.edits.get(f.path))
     state.models = [original, modified]
     if (TS_LANGUAGES.has(languageForPath(f.path))) {
-        const {owner, repo} = state.target
-        if (cs.baseSha) addRoot(original.uri, {owner, repo, ref: cs.baseSha})
-        addRoot(modified.uri, {owner, repo, ref: cs.headSha})
+        if (cs.baseSha) addRoot(original.uri, tsSource(cs.baseSha))
+        addRoot(modified.uri, tsSource(cs.headSha))
         registerHover(monaco, lang)
     }
     if (state.editableFile) modified.onDidChangeContent(() => onEdited(f, original, modified, id))
@@ -2071,14 +2160,19 @@ function readOnlyTag(f, c) {
     return ''
 }
 
-/** A file of a branch with no edit, on its own (its Markdown rendered when Preview is on). */
+/**
+ * A file of a branch or a folder with no edit, on its own (its Markdown rendered when Preview is on); a folder's is
+ * edited there.
+ */
 async function showBranchFile(f, c, id, keepScroll, roTag) {
     const {cs, monaco} = state
     const t = state.target
     const lang = languageForPath(f.path)
-    const head = `<span class="sbs-head-left">${state.editableFile ? '' : icons.lock}<span class="sha">${short(cs.headSha)}</span><span class="path">${esc(f.path)}</span>`
-        + `<span class="dim">${esc(cs.branch.name)}</span>${roTag}`
-        + `<a class="file-gh" href="${esc(`https://github.com/${t.owner}/${t.repo}/blob/${urlPath(cs.branch.name)}/${urlPath(f.path)}`)}" target="_blank" rel="noopener" title="Open on GitHub">${icons.external}</a></span>`
+    const head = cs.folder ? `<span class="sbs-head-left">${state.editableFile ? '' : icons.lock}<span class="path">${esc(f.path)}</span>`
+            + `<span class="dim">${esc(cs.folder.name)}</span>${roTag}</span>`
+        : `<span class="sbs-head-left">${state.editableFile ? '' : icons.lock}<span class="sha">${short(cs.headSha)}</span><span class="path">${esc(f.path)}</span>`
+            + `<span class="dim">${esc(cs.branch.name)}</span>${roTag}`
+            + `<a class="file-gh" href="${esc(`https://github.com/${t.owner}/${t.repo}/blob/${urlPath(cs.branch.name)}/${urlPath(f.path)}`)}" target="_blank" rel="noopener" title="Open on GitHub">${icons.external}</a></span>`
     const old = [...state.models, ...state.shelfModels || []]
     state.models = []
     state.shelfModels = null
@@ -2101,8 +2195,12 @@ async function showBranchFile(f, c, id, keepScroll, roTag) {
             const uri = monaco.Uri.from({scheme: 'jd-o', authority: String(++outsideId), path: '/' + f.path})
             const model = monaco.editor.createModel(c.text, monLang, uri)
             if (TS_LANGUAGES.has(lang)) {
-                addRoot(uri, {owner: t.owner, repo: t.repo, ref: cs.headSha})
+                addRoot(uri, tsSource(cs.headSha))
                 registerHover(monaco, monLang)
+            }
+            if (cs.folder && state.editableFile) {
+                const pristine = modelText(model)
+                model.onDidChangeContent(() => onPlainEdited(f, model, pristine))
             }
             ed.setModel(model)
             if (before) { dropRoot(monaco, before.uri); before.dispose() }
@@ -2124,8 +2222,9 @@ function isMarkdown(path) {
     return /\.(md|markdown|mdx)$/i.test(path)
 }
 
+// a folder's files are always edited as they show: its Markdown shows as set (Code to edit it)
 function mdPreviewOn(f) {
-    return isMarkdown(f.path) && settings.mdPreview && !(state.editing && state.editableFile) && !state.mdFailed
+    return isMarkdown(f.path) && settings.mdPreview && !(state.editing && state.editableFile && !isFolder(state.cs)) && !state.mdFailed
 }
 
 function toggleMdPreview() {
@@ -2146,6 +2245,45 @@ function changedLines(lineChanges) {
 }
 
 const sourceBlocks = (el) => [...el.querySelectorAll('[data-sl]')].map((e) => ({e, sl: +e.dataset.sl, el: +e.dataset.el}))
+
+// the object URLs of a folder's images in the Markdown preview: revoked when the next preview shows
+const mdUrls = []
+// what a relative URL in a folder's Markdown becomes, to be read from the folder (localMarkdown): never fetched
+const LOCAL_URL = '/.jetdiff-local/'
+
+/** `{link, image}` resolvers for the relative URLs of the Markdown file `path` of a folder (`ref`: its side). */
+function localResolvers(ref, path) {
+    const dir = path.includes('/') ? path.slice(0, path.lastIndexOf('/') + 1) : ''
+    const resolve = (u) => {
+        if (!u || /^([a-z][a-z0-9+.-]*:|#|\/\/)/i.test(u)) return null
+        return LOCAL_URL + ref + new URL(u, 'https://x/' + (u.startsWith('/') ? '' : dir)).pathname
+    }
+    return {link: resolve, image: resolve}
+}
+
+/** Makes the relative images and links of a folder's Markdown (localResolvers) its files; returns the object URLs made. */
+async function localMarkdown(root) {
+    const urls = []
+    const target = (u) => {
+        const [ref, ...rest] = u.slice(LOCAL_URL.length).split('/')
+        let path
+        try { path = rest.map(decodeURIComponent).join('/') } catch { path = rest.join('/') }
+        return {ref, path}
+    }
+    await Promise.all([...root.querySelectorAll(`img[src^="${LOCAL_URL}"]`)].map(async (img) => {
+        const {ref, path} = target(img.getAttribute('src'))
+        img.removeAttribute('src')
+        const c = await contentOf(ref, path).catch(() => null)
+        const blob = c?.binary ? c.blob : c && /\.svg$/i.test(path) ? new Blob([c.text], {type: 'image/svg+xml'}) : null
+        if (blob) img.src = urls[urls.push(URL.createObjectURL(blob)) - 1]
+    }))
+    for (const a of root.querySelectorAll(`a[href^="${LOCAL_URL}"]`)) {
+        a.dataset.local = target(a.getAttribute('href')).path
+        a.setAttribute('href', '#')
+        a.removeAttribute('target')
+    }
+    return urls
+}
 
 /** False when the preview could not show (it then falls back to the code). `plain`: one version, rendered as it is. */
 async function showMarkdownPreview(f, oldText, newText, lineChanges, labels, id, keepScroll, land, plain = false) {
@@ -2177,7 +2315,8 @@ async function showMarkdownPreview(f, oldText, newText, lineChanges, labels, id,
                 marks: !whole,
                 map: src.map,
                 classify: whole ? null : old ? classify(L.modOld, L.del, 'md-del', src.map) : classify(L.mod, L.ins, 'md-ins', src.map),
-                ...(old ? repoResolvers(t.owner, t.repo, cs.baseSha, f.prevPath || f.path) : repoResolvers(t.owner, t.repo, cs.headSha, f.path)),
+                ...(isLocal(cs) ? localResolvers(old ? cs.baseSha : cs.headSha, old ? f.prevPath || f.path : f.path)
+                    : old ? repoResolvers(t.owner, t.repo, cs.baseSha, f.prevPath || f.path) : repoResolvers(t.owner, t.repo, cs.headSha, f.path)),
             })
         })])
     } catch (e) {
@@ -2196,9 +2335,18 @@ async function showMarkdownPreview(f, oldText, newText, lineChanges, labels, id,
     const total = lineChanges.length
     const notShown = !hidden ? '' : `<button class="tag tag-note md-hidden" title="Link targets, image sources, HTML attributes, reference definitions and changes that render the same do not show in the preview: Code shows them">${
         hidden < total ? `${hidden} of ${total} changes` : total > 1 ? 'changes' : 'change'} not shown: see Code</button>`
-    view.innerHTML = `<div class="mdp${sides.length > 1 ? ' two' : ''}">${sides.map((s, i) => `
+    const tpl = document.createElement('template')
+    tpl.innerHTML = `<div class="mdp${sides.length > 1 ? ' two' : ''}">${sides.map((s, i) => `
         ${i ? '<canvas class="mdp-div"></canvas>' : ''}<div class="mdp-pane mdp-${s}"><div class="mdp-head">${s === 'old' ? labels.left : labels.right}${i === sides.length - 1 ? notShown + legend : ''}</div>
             <div class="mdp-body"><article class="md">${html[i]}</article></div></div>`).join('')}</div>`
+    // a folder's images are its files: read before the preview shows (a template loads none)
+    const urls = isLocal(cs) ? await localMarkdown(tpl.content) : []
+    if (id !== state.fileLoadId) {
+        urls.forEach((u) => URL.revokeObjectURL(u))
+        return false
+    }
+    view.replaceChildren(tpl.content)
+    for (const u of mdUrls.splice(0, Infinity, ...urls)) URL.revokeObjectURL(u)
     showView('md')
     $('.md-hidden', view)?.addEventListener('click', () => settings.mdPreview && toggleMdPreview())
     const main = $('.mdp-pane:last-child .mdp-body', view)
@@ -2534,7 +2682,7 @@ const FULL_NOTE = 'The storage of this device is full: the download stopped. Rem
 
 async function offlineDialog({all = null} = {}) {
     const dlg = $('#dialog')
-    const t = state.target
+    const t = state.target?.type === 'folder' ? null : state.target
     const snap = all || await snapshotRepos()
     const render = async () => {
         const repos = offlineRepos()
@@ -2748,7 +2896,7 @@ window.addEventListener('drop', (e) => {
 /** Why the edits shown cannot be committed here, else null. */
 function editBlocked() {
     const pr = state.cs?.pr
-    if (!state.editKey) return 'Only the full changes of an open pull request can be edited and committed.'
+    if (!state.editKey) return isLocal(state.cs) ? 'Two folders compared are read-only: open one of them to edit it.' : 'Only the full changes of an open pull request can be edited and committed.'
     if (pr && pr.state !== 'open') return 'Only the files of an open pull request can be edited'
     return null
 }
@@ -2770,9 +2918,14 @@ function applyEditable() {
     const on = ok && state.editing
     state.sbs?.setEditable(on)
     state.unified?.updateOptions({readOnly: !on, domReadOnly: !on})
+    // a folder's file on its own is edited there (and still while its edit opens against its first read, so no key
+    // is lost); the editor also shows files read-only (showOutside)
+    const plainOn = on && state.plain && isFolder(state.cs)
+    if (!state.plainSwitch) state.fileEd?.updateOptions({readOnly: !plainOn, domReadOnly: !plainOn})
     $('#btn-edit').hidden = !ok
     $('#btn-edit').classList.toggle('on', on)
-    $('#btn-edit').title = isBranch(state.cs) ? `${on ? 'Stop editing' : 'Edit the file'} (then commit to the branch)` : 'Edit the pull request\'s files (then commit to its branch)'
+    $('#btn-edit').title = isFolder(state.cs) ? (on ? 'Stop editing: the files show read-only' : `Edit the files (saved to ${state.cs.folder.writable ? 'the folder' : 'this tab'})`)
+        : isBranch(state.cs) ? `${on ? 'Stop editing' : 'Edit the file'} (then commit to the branch)` : 'Edit the pull request\'s files (then commit to its branch)'
     $('#viewer').classList.toggle('editing', on)
 }
 
@@ -2788,7 +2941,7 @@ async function setEditing(on) {
     state.editing = on
     const f = currentFile()
     // a Markdown preview is not editable: editing shows the code
-    if (f && isMarkdown(f.path) && settings.mdPreview && state.editableFile) return reopenFile(true)
+    if (f && isMarkdown(f.path) && settings.mdPreview && state.editableFile && !isFolder(state.cs)) return reopenFile(true)
     // a branch's file shows on its own until edited: editing shows it against the head, where it was
     if (isBranch(state.cs) && f && state.editableFile && !f.created && !state.edits.has(f.path)) {
         const ed = mainEditor(), at = ed?.getModel() && {top: ed.getScrollTop(), pos: ed.getPosition()}
@@ -2800,7 +2953,7 @@ async function setEditing(on) {
         }
     }
     applyEditable()
-    if (on && state.editableFile) {
+    if (on && state.editableFile && !isFolder(state.cs)) {
         mainEditor()?.focus()
         toast(`Editing ${isBranch(state.cs) ? state.cs.branch.name : 'the head of the pull request'}. Commit when done.`, 'info', 3000)
     }
@@ -2829,6 +2982,34 @@ function onEdited(f, original, modified, id) {
     }, 300)
 }
 
+/**
+ * An edit of a folder's file shown on its own (`model`, its text as read `pristine`): the file shows against its first
+ * read from then on, where the caret was, and what is typed meanwhile follows it there.
+ */
+function onPlainEdited(f, model, pristine) {
+    if (model.isDisposed() || state.fileEd?.getModel() !== model || currentFile()?.path !== f.path) return
+    const text = modelText(model)
+    if (text === pristine) state.edits.delete(f.path)
+    else state.edits.set(f.path, text)
+    renderEdits()
+    if (state.plainSwitch === model || text === pristine) return
+    state.plainSwitch = model
+    const ed = state.fileEd, top = ed.getScrollTop()
+    openFileAt(state.index, false, true).then(() => {
+        state.plainSwitch = null
+        showView(state.view)
+        applyEditable()
+        updateToolbar()
+        const now = mainEditor()
+        if (currentFile()?.path !== f.path || now === ed || !now?.getModel()) return
+        const latest = modelText(model)
+        if (modelText(now.getModel()) !== latest) now.getModel().setValue(latest)
+        now.setScrollTop(top)
+        now.setPosition(ed.getPosition())
+        now.focus()
+    })
+}
+
 function renderEdits() {
     if (!shellBuilt) return
     // a new file made or rolled back, or an edit made elsewhere: the tree shows the files edited here too
@@ -2836,16 +3017,18 @@ function renderEdits() {
         const extra = viewFiles().slice(state.cs.files.length).map((f) => `${f.status}:${f.path}`).join('\n')
         if (extra !== state.treeExtra) setTreeFiles()
     }
-    const n = state.edits.size
+    const n = state.edits.size, folder = isFolder(state.cs)
     $('#btn-commit').hidden = !n
-    $('#btn-commit span').textContent = `Commit${n > 1 ? ` (${n})` : ''}`
+    $('#btn-commit span').textContent = `${folder ? 'Changes' : 'Commit'}${n > 1 ? ` (${n})` : ''}`
+    $('#btn-commit').title = folder ? 'The files edited here: Rollback, and ' + (state.cs.folder.writable ? 'Save All' : 'Download') : 'Commit the edits to the branch'
     $('#strip-badge').hidden = !n
     $('#strip-badge').textContent = n
     state.tree?.setEdited(state.edits.keys())
     renderHeadTags()
     if (state.sidePanel === 'commit') renderCommitPanel()
     renderShelf()
-    saveEdits()
+    if (folder) scheduleFolderSave()
+    else saveEdits()
 }
 
 // stored per branch (editKeyOf: a PR's edits are its head branch's) with the head they were made on, so they survive a
@@ -2878,14 +3061,14 @@ function writeStoredEdits(key, fn) {
 let saveTimer
 function saveEdits() {
     clearTimeout(saveTimer)
-    if (state.editKey) saveTimer = setTimeout(flushEdits, 200)
+    if (state.editKey && state.editKey !== FOLDER_EDITS) saveTimer = setTimeout(flushEdits, 200)
 }
 
 /** Stores the files this tab changed since it last read or wrote them, so another tab's edits of other files stay. */
 function flushEdits() {
     clearTimeout(saveTimer)
     const key = state.editKey, head = state.editHead, base = state.editsBase
-    if (!key) return
+    if (!key || key === FOLDER_EDITS) return
     const changed = [...new Set([...state.edits.keys(), ...base.keys()])].filter((p) => state.edits.get(p) !== base.get(p))
     if (!changed.length) return
     const ok = writeStoredEdits(key, (e) => {
@@ -3194,7 +3377,7 @@ async function downloadSelected({entry, files}) {
 /** The folder New File puts a file in: the folder selected last in the tree, else the open file's. */
 const newFileFolder = () => state.tree.selectedDir ?? dirName(currentFile()?.path || '')
 
-/** Why `path` (`rel` as typed, under its folder) cannot be a new file of the branch, else null. */
+/** Why `path` (`rel` as typed, under its folder) cannot be a new file of the branch or the folder, else null. */
 function newFileError(rel, path) {
     if (!rel) return 'Type a name for the file'
     const parts = path.split('/')
@@ -3213,25 +3396,30 @@ function newFileError(rel, path) {
 
 /** New File: asks for a path under `folder` (folders in it are made too), and opens the empty file to edit. */
 function newFileDialog(folder = newFileFolder()) {
-    if (!isBranch(state.cs)) return
+    const cs = state.cs
+    if (!isProject(cs)) return
     if (editBlocked()) return toast(editBlocked(), 'error', 6000)
+    const how = !cs.folder ? 'It is committed as a new file with Commit and Push.'
+        : cs.folder.writable ? 'It is made on the disk at once.' : 'It is kept in this tab: Download saves it.'
     const dlg = openDialog(`
         <form class="dlg" method="dialog">
             <h2>New File</h2>
-            <p class="dim">In <b>${esc(state.cs.branch.name)}</b>, under <code>${esc(folder ? folder + '/' : '/')}</code>: a name, or a path
-            with folders (<code>docs/notes.md</code>). It is committed as a new file with Commit and Push.</p>
+            <p class="dim">In <b>${esc(projectName(cs))}</b>, under <code>${esc(folder ? folder + '/' : '/')}</code>: a name, or a path
+            with folders (<code>docs/notes.md</code>). ${how}</p>
             <input id="nf-path" placeholder="name.ext" aria-label="File name" autocomplete="off" spellcheck="false">
             <div class="dlg-err" id="nf-err" hidden></div>
             <div class="dlg-actions"><span class="spacer"></span>
                 <button type="button" id="nf-cancel" class="btn btn-ghost">Cancel</button>
                 <button type="submit" class="btn btn-primary" id="nf-go">Create</button></div>
         </form>`, {focus: '#nf-path', cancel: '#nf-cancel'})
-    $('form', dlg).onsubmit = (e) => {
+    $('form', dlg).onsubmit = async (e) => {
         e.preventDefault()
         const rel = $('#nf-path', dlg).value.trim()
         const path = folder ? `${folder}/${rel}` : rel
         const why = newFileError(rel, path)
         if (why) return showError($('#nf-err', dlg), why)
+        // a folder's folders not read yet are on the disk
+        if (cs.folder && await cs.folder.exists(path)) return showError($('#nf-err', dlg), `${path} exists already: open it from the tree`)
         dlg.close()
         createFile(path)
     }
@@ -3242,13 +3430,14 @@ async function createFile(path) {
     state.added.add(path)
     state.editing = true
     renderEdits()
+    if (isFolder(state.cs)) saveFolder([path])
     if (mobileQuery.matches) closeDrawer()
     setTab('changes')
     await openFileAt(state.order.findIndex((f) => f.path === path), true)
     if (currentFile()?.path === path) mainEditor()?.focus()
 }
 
-/** The context menu of a row of a branch's tree. */
+/** The context menu of a row of a branch's or a folder's tree. */
 function treeMenu(e, {file, dir}) {
     const path = file ?? dir
     const copy = async () => {
@@ -3352,7 +3541,7 @@ async function showShelved(sel) {
 window.addEventListener('storage', (ev) => {
     if (ev.key !== 'jd.edits') return
     renderShelf()
-    if (!state.editKey || !state.ready) return
+    if (!state.editKey || state.editKey === FOLDER_EDITS || !state.ready) return
     const e = editStore()[state.editKey] || {head: state.editHead, files: {}}
     if (e.head !== state.editHead) return
     const files = e.files || {}, base = state.editsBase
@@ -3378,12 +3567,16 @@ const checkedEdits = () => [...state.edits.keys()].filter((p) => !state.cmtExclu
 function rollbackChecked() {
     const paths = checkedEdits()
     const made = paths.filter((p) => state.added.has(p))
-    if (!paths.length || !confirm(`Discard the edits of ${filesLabel(paths)}?${made.length ? ` The new ${made.length === 1 ? 'file goes' : 'files go'} too.` : ''}`)) return
+    const folder = state.cs?.folder
+    const disk = folder?.writable ? ` on the disk${made.length ? '' : ' too'}` : ''
+    const back = folder ? ` ${paths.length - made.length === 1 ? 'It goes' : 'They go'} back to as first read${disk}.` : ''
+    if (!paths.length || !confirm(`Discard the edits of ${filesLabel(paths)}?${made.length < paths.length ? back : ''}${made.length ? ` The new ${made.length === 1 ? 'file goes' : 'files go'} too${disk}.` : ''}`)) return
     for (const p of paths) {
         state.edits.delete(p)
         state.added.delete(p)
     }
     renderEdits()
+    if (folder) saveFolder(paths)
     if (paths.includes(currentFile()?.path)) reopenFile(true)
 }
 
@@ -3477,18 +3670,28 @@ function renderCommitPanel(tree = true) {
         } else {
             state.cmtTree.clear()
             const stored = !state.editKey && state.where && Object.keys(editStore()[shelfKey()]?.files || {}).length
+            const folder = state.cs?.folder
             $('#cmt-tree').innerHTML = `<div class="tree-msg dim">${stored
                 ? `Your ${plural(stored, 'edited file')} ${stored === 1 ? 'is' : 'are'} kept on the pull request's head: choose <b>All commits</b> to see and commit ${stored === 1 ? 'it' : 'them'}.`
                 : !canEditPr() ? esc(editBlocked())
+                    : folder ? `No changes. Edit a file of the Project tree, or make one with New File (${icons.newFile}): ${folder.writable
+                        ? `it is saved to <b>${esc(folder.name)}</b> as you type.` : 'it is kept in this tab, and Download saves it.'}`
                     : isBranch(state.cs) ? `No changes. Edit a file with the pencil (${icons.pencil}) over it, or make one with New File (${icons.newFile}) in the Project tree, and commit here to <b>${esc(state.editWhere.branch)}</b>.`
                     : `No changes. Turn on editing with the pencil (${icons.pencil}) over the diff, edit the right side, and commit here to <b>${esc(state.editWhere.branch)}</b>.`}</div>`
         }
+    }
+    $('#cmt').classList.toggle('local', isFolder(state.cs))
+    $('#cmt-local').hidden = !isFolder(state.cs)
+    if (isFolder(state.cs)) return renderFolderPanel(files, included)
+    if ($('#cmt-err').dataset.local) {
+        delete $('#cmt-err').dataset.local
+        $('#cmt-err').hidden = true
     }
     const amend = $('#cmt-amend').checked
     $('#cmt-shelve').disabled = !included.length || !state.ready
     const made = included.filter((f) => f.status === 'added').length
     $('#cmt-count').textContent = !files.length ? '' : made ? `${included.length - made} modified, ${made} added` : `${included.length} modified`
-    $('#cmt-to').innerHTML = state.editKey ? `to ${icons.branch}<span>${esc(state.editWhere.branch)}</span>` : ''
+    $('#cmt-to').innerHTML = state.editWhere ? `to ${icons.branch}<span>${esc(state.editWhere.branch)}</span>` : ''
     const id = identity()
     // an amend keeps the commit's author and date, as git does; the committer is who amends
     const committer = id.committer || id.author
@@ -3667,8 +3870,333 @@ async function undoCommit(where, previous, sha, key, committed, made) {
     if (await waitForHead(previous, gen)) reloadTarget()
 }
 
+// Local folders (folder.js): a folder of this device shows as a branch does, its files in the Project tree, edited and
+// saved to it; two folders compared show as a compare does. This tab keeps them by name: Back and Forward show them again,
+// and a reload forgets them (their link then says to open them again), as nothing of a folder is stored.
+
+/** The folders opened in this tab, by name (one of the same name opened later replaces it): {folder, cs}. */
+const folders = new Map()
+/** The compares of two folders made in this tab, by their names ('a\0b'): their change sets. */
+const folderCompares = new Map()
+
+/** The change set a folder target names, if this tab has it. */
+function localChangeSet(t) {
+    return t.with ? folderCompares.get(`${t.name}\0${t.with}`) : folders.get(t.name)?.cs
+}
+
+/** The side `ref` ('base' or 'head') of the local change set shown: {name, read(path), names(dir)}. */
+const localSide = (ref) => state.cs.local[ref]
+
+/** Where TypeScript reads the imports of a file at `ref` of the change set shown. */
+function tsSource(ref) {
+    const local = state.cs?.local?.[ref]
+    return local ? {ref, read: local.read, list: local.names} : {owner: state.target.owner, repo: state.target.repo, ref}
+}
+
+/** The files and folders of `folder`'s folder `path`, but for the files made here: they show as edits. */
+async function listFolder(folder, path) {
+    const {files, dirs} = await folder.list(path)
+    return {files: files.filter((f) => !folder.added.has(f.path)), dirs}
+}
+
+/** A side of a local change set: `folder`'s files as first read (`first`), else as they are when first shown here. */
+function folderSide(folder, first) {
+    const read = new Map()
+    return {
+        name: folder.name,
+        names: (dir) => folder.names(dir),
+        read: first ? (path) => folder.original(path) : (path) => {
+            if (!read.has(path)) {
+                const p = folder.read(path)
+                read.set(path, p)
+                p.catch(() => read.delete(path))
+            }
+            return read.get(path)
+        },
+    }
+}
+
+/**
+ * A folder as a change set, as a branch is one: its files read so far (the root, and the folders in `read`), the other
+ * folders in `lazyDirs`, read as they open; a read-only snapshot has all its files at once.
+ */
+async function folderChangeSet(folder, read = new Set()) {
+    const files = [], lazyDirs = [], readDirs = new Set([''])
+    if (!folder.writable) files.push(...folder.all().files)
+    else {
+        for (const queue = ['']; queue.length;) {
+            const r = await listFolder(folder, queue.shift())
+            files.push(...r.files)
+            for (const d of r.dirs) {
+                if (!read.has(d.path)) lazyDirs.push(d)
+                else {
+                    queue.push(d.path)
+                    readDirs.add(d.path)
+                }
+            }
+        }
+    }
+    const side = folderSide(folder, true)
+    return {
+        title: folder.name, owner: null, repo: folder.name, files, lazyDirs, readDirs, commits: [], baseSha: 'base', headSha: 'head',
+        folder, local: {base: side, head: side},
+        notes: [
+            folder.writable ? `Edits are saved to ${folder.name} as you type (Save All: ${MOD}S). Its folders are read as they open: Search Everywhere finds the files of the folders read so far.`
+                : `Read-only: this browser cannot write to a folder (it has no File System Access API, as in Firefox, Safari and every browser on iPhone), so it gave jetdiff a copy of the files of ${folder.name}. Edits stay in this tab: Download saves them.`,
+            folder.git && `${folder.name} is a git repository: its .git folder is left out, and an edited file shows against the file as first read here, not against the last commit (not built yet).`,
+        ].filter(Boolean),
+    }
+}
+
+/** A folder picked, or null (cancelled, or it could not be opened: said). */
+async function pickFolderOrSay() {
+    try {
+        return await pickFolder()
+    } catch (e) {
+        toast(`Could not open the folder: ${errorText(e)}`, 'error', 8000)
+        return null
+    }
+}
+
+/** Open Folder…: asks for a folder of this device and shows it. */
+async function openFolderDialog() {
+    const folder = await pickFolderOrSay()
+    if (!folder) return
+    let cs
+    try {
+        cs = await folderChangeSet(folder)
+    } catch (e) {
+        return toast(`Could not read ${folder.name}: ${errorText(e)}`, 'error', 8000)
+    }
+    const before = folders.get(folder.name)?.folder
+    if (before && before.unsaved().length && !confirm(`${before.name}, open before, has ${plural(before.unsaved().length, 'edit')} not saved: opening this folder of the same name drops them. Open it?`)) return
+    folders.set(folder.name, {folder, cs})
+    closeDrawer()
+    history.pushState(null, '', '?' + targetToParams({type: 'folder', name: folder.name}))
+    route(true)
+}
+
+/** Reload of a folder: its folders read so far, and its files with no edit, are read from the disk again. */
+async function reloadFolder() {
+    const cs = state.cs, folder = cs.folder
+    await saveFolder()
+    folder.refresh()
+    let fresh
+    try {
+        fresh = await folderChangeSet(folder, cs.readDirs)
+    } catch (e) {
+        return toast(`Could not read ${folder.name}: ${errorText(e)}`, 'error', 8000)
+    }
+    const v = folders.get(folder.name)
+    if (v?.folder !== folder || state.cs !== cs) return
+    v.cs = fresh
+    route(true)
+}
+
+function renderLocalHeader() {
+    const {cs} = state, folder = cs.folder
+    $('#branch').hidden = true
+    // the folder's name is the project's, which a phone does not show
+    $('#title').innerHTML = folder ? `<span class="dim">Local folder</span> <span class="only-mobile">${esc(folder.name)}</span>`
+        : `<span class="dim">Compare</span> ${esc(cs.folders.left.name)} <span class="dim">with</span> ${esc(cs.folders.right.name)}`
+    $('#title').title = folder ? `${folder.name}: a folder of this device${folder.writable ? '' : ', read-only in this browser'}` : cs.title
+    const pill = $('#state-pill')
+    pill.className = folder && !folder.writable ? 'state-pill st-protected' : 'state-pill hidden'
+    pill.textContent = 'Read-only'
+    pill.title = 'This browser cannot write to a folder: edits stay in this tab, and Download saves them'
+    document.body.classList.toggle('branch-view', !!folder)
+    $('#strip-changes').title = folder ? 'Project: the files of the folder' : 'Changes'
+    $('#strip-changes').innerHTML = folder ? icons.folder : icons.changes
+    $('#strip-commit').title = folder ? `Changes: the files edited here (Rollback, ${folder.writable ? 'Save All' : 'Download'})` : 'Two folders compared: nothing to commit'
+    $('#stab-commit').textContent = 'Changes'
+    $('#btn-new-file').hidden = !folder
+    state.sideTitle = folder ? 'Project' : 'Differences'
+    $('#side').classList.remove('is-pr')
+    renderSideHead()
+    renderTabs()
+}
+
+/** The labels of a local change set's file: a folder's file as first read and as edited, or the file in each folder. */
+function localLabels(f, editable, roTag) {
+    const cs = state.cs, added = f.status === 'added', path = esc(f.prevPath || f.path)
+    const none = `<span class="sha">∅</span>`
+    if (cs.folder) {
+        return {
+            left: `${icons.lock}${added ? none : `<span class="path">${path}</span><span class="dim">as first read</span>`}`,
+            right: (editable ? '' : icons.lock) + '<span class="dim">Your version</span>' + (added ? '<span class="tag tag-add">new file</span>' : '')
+                + roTag + `<span class="head-tags">${headTagsHtml(f)}</span>`,
+        }
+    }
+    const {left, right} = cs.folders
+    return {
+        left: `${icons.lock}<span class="sha">${esc(left.name)}</span>${added ? none : `<span class="path">${path}</span>`}`,
+        right: `${icons.lock}<span class="sha">${esc(right.name)}</span>${f.status === 'removed' ? '<span class="dim">Deleted</span>' : `<span class="path">${esc(f.path)}</span>`}`
+            + (added ? '<span class="tag tag-add">new file</span>' : ''),
+    }
+}
+
+// a folder's edits are written this long after typing pauses, as in the IDE (and when the file is left, and on Save All)
+const AUTOSAVE_MS = 1000
+let folderSaveTimer
+
+function scheduleFolderSave() {
+    clearTimeout(folderSaveTimer)
+    const folder = state.cs?.folder
+    if (folder?.writable && !folder.refused && folder.unsaved().length) folderSaveTimer = setTimeout(() => saveFolder(), AUTOSAVE_MS)
+}
+
+/**
+ * Writes the unsaved edits of the folder shown (those of `paths`), and says what failed, keeping those edits. After a
+ * refusal to let jetdiff write, only Save All (`asked`) asks again. `force`: over a file changed on the disk meanwhile.
+ */
+async function saveFolder(paths = null, {force = false, asked = false} = {}) {
+    clearTimeout(folderSaveTimer)
+    const folder = state.cs?.folder
+    if (!folder?.writable || (folder.refused && !asked)) return null
+    folder.refused = false
+    const before = new Map(folder.errors)
+    const r = await folder.save(paths, {force})
+    if (r.failed.some((f) => f.kind === 'refused')) folder.refused = true
+    if (state.cs?.folder === folder) {
+        renderHeadTags()
+        if (state.sidePanel === 'commit') renderCommitPanel(false)
+    }
+    // a failure is told once, until it changes or Save All is asked for
+    const told = asked ? r.failed : r.failed.filter((f) => before.get(f.path)?.message !== f.message)
+    const ask = told.find((f) => f.kind === 'refused' || f.kind === 'gesture')
+    if (ask) toast(ask.kind === 'refused' ? `${ask.message}. Save All asks again.` : ask.message, 'error', 15000, {label: 'Save All', run: saveAll})
+    else if (told.length) {
+        const [one] = told
+        toast(told.length === 1 ? `${one.message}. Your edit is kept.` : `${told.length} files could not be saved (${one.message}). Your edits are kept.`, 'error', 15000,
+            told.length === 1 && one.kind === 'changed' ? {label: 'Overwrite', run: () => saveFolder([one.path], {force: true, asked: true})} : {label: 'Show', run: openCommitPanel})
+    }
+    return r
+}
+
+/** Save All (⌘S, Ctrl+S): every edit of the folder shown, asking for permission to write when needed. */
+async function saveAll() {
+    const folder = state.cs?.folder
+    if (!folder) return
+    if (!folder.writable) {
+        return toast(`${folder.name} is read-only in this browser: Download saves your edits`, 'info', 6000,
+            state.edits.size ? {label: 'Download', run: () => downloadEdits([...state.edits.keys()])} : null)
+    }
+    const r = await saveFolder(null, {asked: true})
+    if (r && !r.failed.length) toast(r.saved.length ? `Saved ${filesLabel(r.saved)} to ${folder.name}` : `Everything is saved to ${folder.name}`, 'info', 2500)
+}
+
+/** A read-only folder's Save: the edited files of `paths` downloaded, one as it is, several as a .zip. */
+async function downloadEdits(paths) {
+    const folder = state.cs?.folder
+    paths = paths.filter((p) => state.edits.has(p))
+    if (!folder || !paths.length) return
+    const texts = new Map(paths.map((p) => [p, state.edits.get(p)]))
+    if (paths.length === 1) saveFile(baseName(paths[0]), new Blob([texts.get(paths[0])], {type: 'text/plain'}))
+    else {
+        const {strToU8, zipSync} = await import('fflate')
+        const zip = zipSync(Object.fromEntries([...texts].map(([p, t]) => [p, strToU8(t)])))
+        saveFile(`${folder.name}-edits.zip`, new Blob([zip], {type: 'application/zip'}))
+    }
+    folder.markDownloaded(paths, texts)
+    if (state.sidePanel === 'commit') renderCommitPanel(false)
+}
+
+/** The Commit tool window of a folder: no commit; Save All (or Download), and what could not be saved. */
+function renderFolderPanel(files, included) {
+    const folder = state.cs.folder, name = `<b>${esc(folder.name)}</b>`
+    const unsaved = folder.unsaved()
+    const made = included.filter((f) => f.status === 'added').length
+    $('#cmt-count').textContent = !files.length ? '' : made ? `${included.length - made} modified, ${made} added` : `${included.length} modified`
+    $('#cmt-local-text').innerHTML = !folder.writable
+        ? `A read-only copy of ${name}: Download saves the checked files (several as a .zip)${unsaved.length ? `; ${plural(unsaved.length, 'edit')} not downloaded as ${unsaved.length === 1 ? 'it is' : 'they are'} now` : ''}.`
+        : folder.refused ? `Not saving: you did not allow jetdiff to write to ${name}. Save All asks again.`
+            : unsaved.length ? `${plural(unsaved.length, 'file')} not saved to ${name} yet.` : `Saved to ${name} as you type.`
+    const b = $('#cmt-save')
+    b.innerHTML = folder.writable ? `${icons.download} Save All` : `${icons.download} Download`
+    b.disabled = folder.writable ? !unsaved.length : !included.length
+    b.title = folder.writable ? `Save every edit to ${folder.name} (${MOD}S)` : 'Download the checked files: one as it is, several as a .zip'
+    $('#cmt-note').hidden = true
+    const err = $('#cmt-err'), errors = [...folder.errors.values()].filter((e) => unsaved.includes(e.path))
+    err.dataset.local = '1'
+    err.hidden = !errors.length
+    err.innerHTML = errors.map((e) => `<div>${esc(e.message)}${e.kind === 'changed'
+        ? ` <button type="button" class="btn btn-small" data-overwrite="${esc(e.path)}" title="Write your version over the one on the disk">Overwrite</button>` : ''}</div>`).join('')
+}
+
+/** Compare with Folder…: the folder shown with another, picked now. */
+async function compareWithFolder() {
+    const left = state.cs?.folder
+    if (!left) return
+    await saveFolder()
+    const right = await pickFolderOrSay()
+    if (right) runCompare(left, right)
+}
+
+/** Compare Folders…: two folders, picked one after the other (the browser lets a page ask for each only after a click). */
+async function compareFoldersDialog() {
+    const left = await pickFolderOrSay()
+    if (!left) return
+    const dlg = openDialog(`
+        <form class="dlg" method="dialog">
+            <h2>Compare ${esc(left.name)} with…</h2>
+            <p class="dim">The files that differ between the two folders show as changes, ${esc(left.name)} on the left: added,
+            removed and changed. Files the same in both are not listed.</p>
+            <div class="dlg-actions"><span class="spacer"></span>
+                <button type="button" id="cf-cancel" class="btn btn-ghost">Cancel</button>
+                <button type="submit" class="btn btn-primary" id="cf-go">${icons.folder} Choose the Other Folder…</button></div>
+        </form>`, {focus: '#cf-go', cancel: '#cf-cancel'})
+    $('form', dlg).onsubmit = async (e) => {
+        e.preventDefault()
+        dlg.close()
+        const right = await pickFolderOrSay()
+        if (right) runCompare(left, right)
+    }
+}
+
+/** Reads both folders whole, with progress and Stop, and shows the files that differ. */
+async function runCompare(left, right) {
+    const ctl = new AbortController()
+    const dlg = openDialog(`
+        <form class="dlg" method="dialog">
+            <h2>Comparing ${esc(left.name)} with ${esc(right.name)}</h2>
+            <div class="off-progress"><div class="off-bar"><i></i></div><span class="dim small" id="cf-step">Listing the files…</span></div>
+            <div class="dlg-actions"><span class="spacer"></span><button type="button" id="cf-stop" class="btn">Stop</button></div>
+        </form>`, {focus: '#cf-stop', cancel: '#cf-stop'})
+    dlg.addEventListener('close', () => ctl.abort(), {once: true})
+    let r
+    try {
+        r = await compareFolders(left, right, {signal: ctl.signal, onProgress: ({step, done, total}) => {
+            $('#cf-step', dlg).textContent = total ? `${step}: ${done} of ${total}` : `${step}: ${done}`
+            $('.off-bar i', dlg).style.width = total ? `${Math.round(done / total * 100)}%` : '0'
+        }})
+    } catch (e) {
+        if (e.name === 'AbortError') return toast('Compare stopped', 'info', 3000)
+        if (dlg.open) dlg.close()
+        return toast(`Could not compare the folders: ${errorText(e)}`, 'error', 8000)
+    }
+    if (ctl.signal.aborted) return
+    dlg.close()
+    const git = left.git || right.git ? ' .git is left out.' : ''
+    folderCompares.set(`${left.name}\0${right.name}`, {
+        title: `${left.name} ↔ ${right.name}`, owner: null, repo: left.name, commits: [], baseSha: 'base', headSha: 'head',
+        files: r.files.map((f) => ({...f, additions: null, deletions: null})),
+        folders: {left, right}, local: {base: folderSide(left, false), head: folderSide(right, false)},
+        notes: [`${plural(r.same, 'file')} the same in both ${r.same === 1 ? 'is' : 'are'} not listed.${git} The two folders are read-only here; Reload compares them again.`],
+    })
+    closeDrawer()
+    history.pushState(null, '', '?' + targetToParams({type: 'folder', name: left.name, with: right.name}))
+    route(true)
+}
+
+// leaving the page, or another tab or app taking over, saves a folder's edits, as the IDE does when its window is left
+document.addEventListener('visibilitychange', () => { if (document.hidden && isFolder(state.cs)) saveFolder() })
+
+// a folder's edits are lost with the page unless saved (downloaded, in a read-only one); others are stored, but not
+// committed
 window.addEventListener('beforeunload', (e) => {
-    if (state.edits.size) { e.preventDefault(); e.returnValue = '' }
+    const unsaved = [...folders.values()].some((v) => v.folder.unsaved().length)
+    if (unsaved) saveFolder()
+    if (unsaved || (!isFolder(state.cs) && state.edits.size)) { e.preventDefault(); e.returnValue = '' }
 })
 
 /** Reads file `i` ahead, for the load of `signal`: it stops when the next file opens, unless that is this one. */
@@ -3920,7 +4448,7 @@ const numbered = (list) => list.map((r, i) => ({...r, i}))
 // at most this many versions of the changed files are read for one search (those viewed are loaded already); without a
 // token GitHub allows 60 requests an hour, so one search takes at most half of them
 // in a branch, all of whose files are listed, only the nearest
-const maxSearched = () => getToken() && !isBranch(state.cs) ? 200 : 30
+const maxSearched = () => getToken() && !isProject(state.cs) ? 200 : 30
 
 /** `word`'s declarations in the changed files of the language family of `ctx`, both sides. */
 async function searchChanges(word, ctx) {
@@ -3973,6 +4501,8 @@ const MAX_SEARCH_FILES = 10
 /** `word`'s declarations in the repository's other files, by GitHub's code search, read at the commit of `ctx`. */
 async function searchRepository(word, ctx) {
     const t = state.target
+    // a folder has no code search: its files read so far were searched
+    if (isLocal(state.cs)) return []
     if (!getToken() && !snapshotName()) throw new NoAccess(`Searching ${repoName(t)} for ${word} needs GitHub access: sign in or add a token`)
     const langs = new Set(familyOf(ctx.lang))
     const changed = new Set(state.order.flatMap((f) => [f.path, f.prevPath]))
@@ -4003,6 +4533,13 @@ function goBack(dir) {
 }
 
 async function openLocation(loc) {
+    // a folder's file in a folder not read yet: read, and opened as any of its files
+    if (loc.side === 'outside' && isFolder(state.cs) && !loc.lib) {
+        await openPath(loc.path, true)
+        const ed = currentFile()?.path === loc.path && mainEditor()
+        if (ed) reveal(ed, loc.line, loc.column)
+        return
+    }
     if (loc.side === 'outside') return showOutside(loc)
     const i = state.order.findIndex((f) => loc.side === 'head' ? f.path === loc.path && f.status !== 'removed' : (f.prevPath || f.path) === loc.path && f.status !== 'added')
     if (i < 0) return
@@ -4089,16 +4626,18 @@ async function showOutside(loc) {
     const uri = monaco.Uri.from({scheme: 'jd-o', authority: String(++outsideId), path: '/' + loc.path})
     const model = monaco.editor.createModel(text, monLang, uri)
     if (TS_LANGUAGES.has(lang) && !loc.lib) {
-        addRoot(uri, {owner: state.target.owner, repo: state.target.repo, ref: loc.ref})
+        addRoot(uri, tsSource(loc.ref))
         registerHover(monaco, monLang)
     }
     ed.setModel(model)
+    ed.updateOptions({readOnly: true, domReadOnly: true})
     if (old) { dropRoot(monaco, old.uri); old.dispose() }
     disarmStep()
     state.outside = {path: loc.path, side: 'outside', ref: loc.ref, lang, ...loc.lib && {lib: loc.lib, text}}
-    const t = state.target
-    const blob = !loc.lib && `https://github.com/${t.owner}/${t.repo}/blob/${loc.ref}/${loc.path.split('/').map(encodeURIComponent).join('/')}`
-    $('#file-head').innerHTML = `<span class="sbs-head-left">${icons.lock}<span class="sha">${loc.lib ? 'TypeScript' : short(loc.ref)}</span><span class="path">${esc(loc.path)}</span>`
+    const t = state.target, local = isLocal(state.cs)
+    const blob = !loc.lib && !local && `https://github.com/${t.owner}/${t.repo}/blob/${loc.ref}/${loc.path.split('/').map(encodeURIComponent).join('/')}`
+    const where = loc.lib ? 'TypeScript' : local ? esc(localSide(loc.ref).name) : short(loc.ref)
+    $('#file-head').innerHTML = `<span class="sbs-head-left">${icons.lock}<span class="sha">${where}</span><span class="path">${esc(loc.path)}</span>`
         + `<span class="tag tag-ro">${loc.lib ? 'library' : fullPr(state.cs) ? 'not changed in this pull request' : 'not in these changes'}</span>`
         + (blob ? `<a class="file-gh" href="${esc(blob)}" target="_blank" rel="noopener" title="Open on GitHub">${icons.external}</a>` : '') + '</span>'
     $('#st-lang').innerHTML = `${fileIcon(loc.path)}<span>${esc(languageName(lang))}</span>`
@@ -4135,7 +4674,11 @@ function applyView() {
 }
 
 function showView(which) {
-    for (const v of ['sbs', 'unified', 'md', 'msg', 'file']) $('#view-' + v).classList.toggle('active', v === which)
+    state.view = which
+    // a folder's file edited on its own stays over the diff it then opens in, until that is ready (onPlainEdited): a
+    // hidden editor would lose the keys typed meanwhile
+    const keep = state.plainSwitch ? 'file' : null
+    for (const v of ['sbs', 'unified', 'md', 'msg', 'file']) $('#view-' + v).classList.toggle('active', v === which || v === keep)
     // a file on its own (but a branch's), or a shelved one: not a changed file to mark viewed or edit
     $('#toolbar').classList.toggle('outside', (which === 'file' && !state.plain) || !!state.shelfShown)
     renderViewButtons()
@@ -4163,9 +4706,13 @@ function showBinary(f, orig, mod) {
         const img = (c, label) => c?.blob
             ? `<figure><figcaption>${label} <span class="dim">${size(c)}</span></figcaption><div class="img-box"><img src="${src(c.blob)}" alt=""></div></figure>`
             : `<figure><figcaption>${label}</figcaption><div class="img-box empty dim">none</div></figure>`
-        showMessage(`<div class="img-diff">${img(orig.binary ? orig : null, short(cs.baseSha) || '∅')}${img(mod.binary ? mod : null, short(cs.headSha))}</div>`, urls)
+        // a folder's image on its own, as a branch's shows one version
+        const sides = cs.folder ? [img(mod, esc(f.path))]
+            : [img(orig.binary ? orig : null, isLocal(cs) ? esc(localSide('base').name) : short(cs.baseSha) || '∅'),
+                img(mod.binary ? mod : null, isLocal(cs) ? esc(localSide('head').name) : short(cs.headSha))]
+        showMessage(`<div class="img-diff">${sides.join('')}</div>`, urls)
     } else {
-        showMessage(`Binary file<div class="dim small">${size(orig) || '∅'} → ${size(mod) || '∅'}</div>`)
+        showMessage(cs.folder ? `Binary file<div class="dim small">${size(mod)}</div>` : `Binary file<div class="dim small">${size(orig) || '∅'} → ${size(mod) || '∅'}</div>`)
     }
 }
 
@@ -4321,6 +4868,11 @@ function onKey(e) {
         e.preventDefault()
         return state.palette.open(k === 'a' ? 'actions' : k === 'k' ? 'all' : 'files')
     }
+    // Save All, as in the IDE
+    if (mod && !e.altKey && !e.shiftKey && k === 's' && isFolder(state.cs)) {
+        e.preventDefault()
+        return saveAll()
+    }
     if (e.target.closest?.('input, textarea') && !e.target.closest('.monaco-editor')) return
     // the editor font: Ctrl/⌘ + = − 0 (instead of zooming the page), or Alt+Shift+. / , as in the IDE
     if ((mod && !e.altKey && ['=', '+', '-', '_', '0'].includes(e.key)) || (e.altKey && e.shiftKey && (e.code === 'Period' || e.code === 'Comma'))) {
@@ -4338,7 +4890,7 @@ function onKey(e) {
         stepFile(e.key === 'ArrowRight' ? 1 : -1)
     } else if (k === 'v' && !mod && !e.altKey) {
         const f = currentFile()
-        if (f && !isBranch(state.cs)) { e.preventDefault(); toggleViewed(f, !state.viewed.has(f.path)) }
+        if (f && !isProject(state.cs) && !isLocal(state.cs)) { e.preventDefault(); toggleViewed(f, !state.viewed.has(f.path)) }
     } else if (e.key === 'Escape') {
         closeMenu()
         closeDrawer()
@@ -4352,6 +4904,7 @@ function actionItems() {
     const f = currentFile()
     const t = state.target
     const A = (label, run, extra = {}) => ({label, run, icon: glyph(extra.ic || icons.gear), ...extra})
+    const local = isLocal(state.cs), folder = state.cs?.folder
     const toggle = (k, label) => A(label, () => changeSetting(k), {toggle: s[k]})
     const options = (k, title, labels) => labels.map(([v, l]) => A(`${title}: ${l}`, () => changeSetting(k, v), {toggle: s[k] === v}))
     return [
@@ -4359,7 +4912,7 @@ function actionItems() {
         A('Previous Difference', () => stepDiff(-1), {hint: '⇧F7', ic: icons.up}),
         A('Next File', () => stepFile(1), {hint: FILE_KEYS[1], ic: icons.right}),
         A('Previous File', () => stepFile(-1), {hint: FILE_KEYS[0], ic: icons.left}),
-        f && !isBranch(state.cs) && A(state.viewed.has(f.path) ? 'Unmark File as Viewed' : 'Mark File as Viewed', () => toggleViewed(f, !state.viewed.has(f.path)), {hint: 'V', ic: icons.check}),
+        f && !isProject(state.cs) && !local && A(state.viewed.has(f.path) ? 'Unmark File as Viewed' : 'Mark File as Viewed', () => toggleViewed(f, !state.viewed.has(f.path)), {hint: 'V', ic: icons.check}),
         A('Side-by-Side Viewer', () => setView('sbs'), {toggle: viewMode() === 'sbs', ic: icons.sideBySide}),
         A('Unified Viewer', () => setView('unified'), {toggle: viewMode() === 'unified', ic: icons.unified}),
         toggle('align', 'Align Changes In Side-by-Side Diff'),
@@ -4371,12 +4924,16 @@ function actionItems() {
         A('Markdown Preview', () => toggleMdPreview(), {toggle: s.mdPreview, ic: icons.eye}),
         state.cs?.commits?.length && A('Show Log', () => showLog(), {ic: icons.log}),
         A('Open Another Pull Request…', () => openPrDialog(), {ic: icons.folder}),
+        A('Open Folder…', () => openFolderDialog(), {ic: icons.folder, sub: canWriteFolders() ? 'of this device, to edit' : 'of this device, read-only in this browser'}),
+        A(folder ? 'Compare with Folder…' : 'Compare Folders…', () => folder ? compareWithFolder() : compareFoldersDialog(), {ic: icons.sideBySide, sub: folder ? `${folder.name} with another` : 'two of this device'}),
+        folder?.writable && A('Save All', () => saveAll(), {hint: `${MOD}S`, ic: icons.download, sub: `to ${folder.name}`}),
+        folder && !folder.writable && state.edits.size && A('Download Edited Files', () => downloadEdits([...state.edits.keys()]), {ic: icons.download, sub: 'a .zip of several'}),
         A('Download for Offline…', () => offlineDialog(), {ic: icons.download}),
         state.cs?.pr && A('View Timeline', () => openTimeline(), {ic: icons.comment}),
-        state.edits.size && A('Commit…', () => openCommitPanel(), {ic: icons.commit}),
+        state.edits.size && A(folder ? 'Changes…' : 'Commit…', () => openCommitPanel(), {ic: icons.commit, ...folder && {sub: 'the files edited here'}}),
         state.where && A('Branches…', () => branchPopup($('#branch')), {ic: icons.branch, sub: state.where.branch}),
         state.where && A('New Branch…', () => newBranchDialog(state.where.branch, shelfHead()), {ic: icons.branch, sub: `from ${state.where.branch}`}),
-        isBranch(state.cs) && canEditPr() && A('New File…', () => newFileDialog(), {ic: icons.newFile, sub: 'in the folder selected'}),
+        isProject(state.cs) && canEditPr() && A('New File…', () => newFileDialog(), {ic: icons.newFile, sub: 'in the folder selected'}),
         state.ready && checkedEdits().length && A('Shelve Changes…', shelveDialog, {ic: icons.shelf, sub: 'the edits checked in the Commit tab'}),
         shelfKey() && A('Shelf', openShelf, {ic: icons.shelf, sub: 'edits put aside'}),
         state.editableFile && A(state.editing ? 'Stop Editing' : 'Edit File', () => setEditing(!state.editing), {ic: icons.pencil}),
@@ -4390,9 +4947,9 @@ function actionItems() {
         A('Expand All', () => state.tree.collapseAll(false), {ic: icons.expand}),
         A('Collapse All', () => state.tree.collapseAll(true), {ic: icons.collapse}),
         A('Show Diff', () => setTab('changes'), {ic: icons.changes}),
-        A('Pull Requests', showPrList, {sub: repoName(t), ic: icons.pr}),
-        A(isBranch(state.cs) ? 'Project' : 'Changed Files', () => { setSidePanel('changes'); openDrawer() }, {ic: isBranch(state.cs) ? icons.folder : icons.commit}),
-        A(state.cs?.pr ? 'Open PR on GitHub' : isBranch(state.cs) ? 'Open Branch on GitHub' : 'Open on GitHub', () => window.open($('#btn-github').href, '_blank', 'noopener'), {ic: icons.github}),
+        !local && A('Pull Requests', showPrList, {sub: repoName(t), ic: icons.pr}),
+        A(isProject(state.cs) ? 'Project' : 'Changed Files', () => { setSidePanel('changes'); openDrawer() }, {ic: isProject(state.cs) ? icons.folder : icons.commit}),
+        !local && A(state.cs?.pr ? 'Open PR on GitHub' : isBranch(state.cs) ? 'Open Branch on GitHub' : 'Open on GitHub', () => window.open($('#btn-github').href, '_blank', 'noopener'), {ic: icons.github}),
         ...openOnGitHubItems().map((it) => A(it.label.replace(/<[^>]+>/g, '').replace(/^\s+/, ''), it.action, {ic: icons.external})),
         A('Reload', () => reloadTarget(), {ic: icons.refresh}),
         ...THEMES.map((th) => A(`Theme: ${th.name}`, () => setThemeId(th.id), {toggle: s.theme === th.id, sub: th.dark ? 'dark' : 'light'})),
@@ -4423,7 +4980,7 @@ function setupPalette() {
         },
         prs: {
             title: 'Pull Requests', remote: true,
-            items: async (q) => (await listPullRequests(state.target.owner, state.target.repo, {state: 'open', text: q})).map((p) => ({
+            items: async (q) => isLocal(state.cs) ? [] : (await listPullRequests(state.target.owner, state.target.repo, {state: 'open', text: q})).map((p) => ({
                 label: p.title, sub: `#${p.number} · ${p.user || ''}${p.draft ? ' · draft' : ''}`, icon: glyph(icons.pr),
                 run: () => navigate(prTarget(p.number)),
             })),

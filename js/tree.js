@@ -72,7 +72,8 @@ export class FileTree {
         this.rootLabel = this.label = rootLabel
         this.edited = new Set() // edited here and not committed yet
         this.collapsed = new Set()
-        this.project = false // all the files of a branch: folders start closed, no Viewed slots
+        this.project = false // all the files of a branch or a folder: folders start closed, no Viewed slots
+        this.marks = true // a change's Viewed slot
         this.opened = new Set() // the folders open in a project tree
         this.lazy = new Set() // the folders not read yet
         this.loading = new Set() // those being read
@@ -118,12 +119,13 @@ export class FileTree {
     }
 
     /**
-     * `project`: the files are all those of a branch (`label` names its root), `lazy` the folders not read yet; else
-     * they are changes.
+     * `project`: the files are all those of a branch or a folder (`label` names its root), `lazy` the folders not read
+     * yet; else they are changes, with Viewed slots unless `marks` is false.
      */
-    setFiles(files, {project = false, lazy = [], label = this.rootLabel} = {}) {
+    setFiles(files, {project = false, lazy = [], label = this.rootLabel, marks = true} = {}) {
         if (project !== this.project) this.selectedDir = null
         this.project = project
+        this.marks = marks
         this.label = label
         this.input = files
         this.lazy = new Set(lazy)
@@ -265,8 +267,8 @@ export class FileTree {
     _fileRow(f, depth) {
         const viewed = this.viewed.has(f.path)
         const title = this.project ? `${f.path}${f.status === 'added' ? '  (new file)' : ''}`
-            : `${STATUS_LABEL[f.status] || f.status}: ${f.prevPath ? f.prevPath + ' → ' : ''}${f.path}  (+${f.additions ?? '?'} −${f.deletions ?? '?'})`
-        const slot = !this.onToggleViewed || this.project ? ''
+            : `${STATUS_LABEL[f.status] || f.status}: ${f.prevPath ? f.prevPath + ' → ' : ''}${f.path}${f.additions == null && f.deletions == null ? '' : `  (+${f.additions ?? '?'} −${f.deletions ?? '?'})`}`
+        const slot = !this.onToggleViewed || this.project || !this.marks ? ''
             : this.checks ? `<span class="tvd tck" title="${viewed ? 'Included in the commit' : 'Not included'}"><i class="tvd-box">${viewed ? icons.check : ''}</i></span>`
                 : `<span class="tvd" title="${viewed ? 'Viewed: click to unmark' : 'Mark as viewed'}"><i class="tvd-dot"></i><i class="tvd-box">${viewed ? icons.check : ''}</i></span>`
         const edited = this.edited.has(f.path)
