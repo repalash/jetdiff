@@ -290,12 +290,41 @@ export class LocalFolder {
         throw new FolderError(`${path} ${what}: not overwritten`, 'changed')
     }
 
-    async write(path, text) {
+    /** Writes the bytes of a binary file (copied from another folder) to `path` at once. */
+    async writeBytes(path, bytes) {
+        await this.writePermission()
+        try {
+            await this.write(path, bytes)
+        } catch (e) {
+            throw new FolderError(`${path} could not be saved: ${failure(e, this)}`)
+        }
+        this.forget(path)
+    }
+
+    /** Deletes the file `path` from the disk at once. */
+    async remove(path) {
+        await this.writePermission()
+        try {
+            await (await this.dirHandle(parentOf(path))).removeEntry(nameOf(path))
+        } catch (e) {
+            throw new FolderError(`${path} could not be deleted: ${failure(e, this)}`)
+        }
+        this.forget(path)
+    }
+
+    /** Forgets what this tab knew of `path`: it is read from the disk again. */
+    forget(path) {
+        for (const m of [this.edits, this.first, this.firstText, this.disk, this.errors, this.downloaded]) m.delete(path)
+        this.added.delete(path)
+    }
+
+    /** `content`: a text, or bytes. */
+    async write(path, content) {
         const dir = await this.dirHandle(parentOf(path), true)
         const w = await (await dir.getFileHandle(nameOf(path), {create: true})).createWritable()
         // the file is replaced only on close: a failed write leaves it as it was
         try {
-            await w.write(text)
+            await w.write(content)
             await w.close()
         } catch (e) {
             await w.abort().catch(() => {})
@@ -355,6 +384,20 @@ export class LocalFolder {
     }
 }
 
+const utf8 = new TextEncoder()
+
+/** What `folder` is to be, as far as this tab knows: its files on the disk (`walked`, path -> size), with its edits. */
+function withEdits(folder, walked) {
+    for (const [p, text] of folder.edits) walked.set(p, utf8.encode(text).length)
+    return walked
+}
+
+/** The bytes of `path` in `folder`: its edit's, else the disk's. */
+const contentOf = (folder, path) => folder.edits.has(path) ? utf8.encode(folder.edits.get(path)) : folder.bytes(path)
+
+// the files of the same size compared at once: over a network disk (sshfs) a read waits mostly on the network
+const READS = 4
+
 const sameBytes = (a, b) => {
     if (a.length !== b.length) return false
     for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false
@@ -363,17 +406,18 @@ const sameBytes = (a, b) => {
 
 /**
  * The files that differ between the folders `left` and `right`, as IntelliJ's Compare Directories finds them: added (in
- * `right` only), removed (in `left` only) and modified (sizes first, then contents); files the same are left out.
- * {files: [{path, status}], same: count}. `onProgress({step, done, total})`; an AbortError when `signal` aborts.
+ * `right` only), removed (in `left` only) and modified (sizes first, then contents); files the same are left out. A
+ * folder's edits count as its files (a read-only copy's are in this tab only). {files: [{path, status}], same: count}.
+ * `onProgress({step, done, total})`; an AbortError when `signal` aborts.
  */
 export async function compareFolders(left, right, {signal, onProgress = () => {}} = {}) {
     let listed = 0
     const counts = [0, 0]
-    const [a, b] = await Promise.all([left, right].map((f, i) => f.walk({signal, onProgress: (n) => {
+    const [a, b] = await Promise.all([left, right].map(async (f, i) => withEdits(f, await f.walk({signal, onProgress: (n) => {
         counts[i] = n
         listed = counts[0] + counts[1]
         onProgress({step: 'Listing the files', done: listed, total: 0})
-    }})))
+    }}))))
     const files = [], both = []
     for (const [p, size] of b) {
         if (!a.has(p)) files.push({path: p, status: 'added'})
@@ -381,13 +425,17 @@ export async function compareFolders(left, right, {signal, onProgress = () => {}
         else both.push(p)
     }
     for (const p of a.keys()) if (!b.has(p)) files.push({path: p, status: 'removed'})
-    let done = 0, same = 0
-    for (const p of both) {
-        signal?.throwIfAborted()
-        const [x, y] = await Promise.all([left.bytes(p), right.bytes(p)])
-        if (sameBytes(x, y)) same++
-        else files.push({path: p, status: 'modified'})
-        if (++done % 20 === 0 || done === both.length) onProgress({step: 'Comparing the files of the same size', done, total: both.length})
+    let done = 0, same = 0, next = 0
+    const read = async () => {
+        while (next < both.length) {
+            signal?.throwIfAborted()
+            const p = both[next++]
+            const [x, y] = await Promise.all([contentOf(left, p), contentOf(right, p)])
+            if (sameBytes(x, y)) same++
+            else files.push({path: p, status: 'modified'})
+            if (++done % 20 === 0 || done === both.length) onProgress({step: 'Comparing the files of the same size', done, total: both.length})
+        }
     }
+    await Promise.all(Array.from({length: Math.min(READS, both.length)}, read))
     return {files, same}
 }
