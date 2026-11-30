@@ -7,7 +7,8 @@
 ![A threepipe pull request in jetdiff](docs/hero.webp)
 
 jetdiff opens a GitHub pull request, a commit or a compare the way an IDE's diff shows it: a tree of the changed
-files, and whole files side by side with curved connectors between the changes. It is a static web app with no
+files, and whole files side by side with curved connectors between the changes. It also opens a branch, with all its
+files, to edit them and commit. It is a static web app with no
 server of its own: it talks to the GitHub API from the browser, and loads everything else (its libraries and fonts
 too) from the site itself. It runs in Chrome or Edge 89, Firefox 108, Safari 16.4 (iOS 16.4) or later; an older browser
 gets a message saying so.
@@ -28,6 +29,8 @@ gets a message saying so.
 - **Markdown preview** for `.md` files, with the changed words highlighted and the two versions kept side by side (a file
   over 3000 lines opens as code, as its preview takes seconds on a phone: Preview shows it).
 - **Quick edits**: edit the PR's files in place and commit them to its branch, with Amend and Undo.
+- **Branches**: open a branch with all its files, edit them or add new ones, and commit; a branch popup on the title
+  bar, as in the IDE, opens, compares and makes branches.
 - **Search Everywhere** (double Shift) for files, actions, settings, commits and pull requests.
 - **Go to Declaration** (⌘/Ctrl-click, ⌘B/Ctrl+B) in every language, and TypeScript's own declarations and hovers
   for TypeScript and JavaScript.
@@ -50,7 +53,8 @@ gets a message saying so.
 
 ## Use
 
-Open `?pr=owner/repo/123`, or paste a pull request, commit or compare URL on the start page. Links keep their place:
+Open `?pr=owner/repo/123`, or paste a pull request, commit, compare or branch URL on the start page. Links keep their
+place:
 
 | URL | Shows |
 | --- | --- |
@@ -59,7 +63,13 @@ Open `?pr=owner/repo/123`, or paste a pull request, commit or compare URL on the
 | `?pr=owner/repo/123&commit=<sha>` | one commit of a pull request (`<sha1>..<sha2>` for a range) |
 | `?pr=owner/repo/123&tabs=log,timeline&tab=timeline` | a pull request with the Log and Timeline tabs open, the Timeline in front |
 | `?compare=owner/repo/main...feature` | a compare from where `feature` branched off `main`; with `..`, the two tips directly |
-| `jetdiff.com/owner/repo/pull/123` | a GitHub link with `github.com` replaced: pull requests (also `…/files/<sha1>..<sha2>`), commits and compares |
+| `?branch=owner/repo/feature/x` | a branch, with all its files (the name is the rest of the path, slashes too) |
+| `?branch=owner/repo/main&file=src/a.ts` | a branch, at a file (or a folder, open in the tree) |
+| `jetdiff.com/owner/repo/pull/123` | a GitHub link with `github.com` replaced: pull requests (also `…/files/<sha1>..<sha2>`), commits, compares, and branches (`…/tree/<branch>[/<path>]`, `…/blob/<branch>/<path>`) |
+
+A GitHub tree or blob link does not say where the branch name ends and the path starts (`tree/feature/x/src`): as on
+GitHub, the branch is the longest one the path starts with (one request: the branches that start with its first part),
+and the link becomes `?branch=…&file=…`. It opens branches only, not tags or commits yet.
 
 The URL follows the open tabs in place (a reload, or a shared link, opens them again; Back does not step through
 them): `tabs` lists the tabs open besides the diff when they are not the default, the Log alone (`tabs=` with none),
@@ -138,21 +148,45 @@ Public repositories work without signing in (GitHub allows 60 requests an hour t
 offers to sign in). For private repositories, a
 higher limit and commits, either **Sign in with GitHub** (on jetdiff.com: it sees the repositories where the jetdiff
 app is installed, and its token renews itself), or paste a token in the settings (the gear in the title bar): a fine-grained token with *Contents:
-read* and *Pull requests: read and write* (write is only for Viewed), and *Contents: read and write* to commit edits;
+read* and *Pull requests: read and write* (write is only for Viewed), and *Contents: read and write* to commit edits and make branches;
 or a classic token with `repo`. The token stays in the browser's storage and is sent only to `api.github.com` (a
 token from Sign in with GitHub goes to this site once more, at sign-out, which revokes it at GitHub). Sign out and
 Remove token ask first, and can also remove the data saved on this device (saved pull requests, recents, Viewed marks,
 commit options; not the settings) and, separately, the edits not pushed yet.
+
+### Branches
+
+A branch opens with all its files in the Project tree (GitHub's tree of the branch, read at once; when GitHub lists it
+only in part, a note says so and each folder is read as it opens). Its folders start closed; its README shows first. A
+file shows on its own, read-only; the pencil (Edit File) shows it against the branch's head, the right side editable,
+and an edited file shows that way, side by side or unified as set. **New File…** (the tree's toolbar, its context menu,
+or Search Everywhere) asks for a path under the folder selected (folders in it are made too) and opens the empty file to
+edit; it commits as an added file. Commit and Push commits to the branch, as for a pull request, and the branch shows
+at its new head. Opening a branch needs the network: offline, it opens only if it was opened on this device before.
+
+It is read-only when GitHub says the account cannot push to the repository (*read-only: no write access*); without a
+token, edits stay on the device and Commit asks for one. When GitHub refuses a push to a protected branch, the Commit
+tab says so with GitHub's words, and the edits stay.
+
+The **branch popup**, the branch chip in the title bar (of a pull request too: its head branch), or Branches… in Search
+Everywhere, is the IDE's: a search field, New Branch… and Commit…, Recent (the branches opened here before), and the
+branches of the repository (the first 1000), the default one first and starred, grouped by the part before a `/`. Each
+has a submenu (→, or a click): Open, Compare with Current (the compare `branch...current`), Open Its Pull Request (when
+it has one), New Branch from Here. New Branch… makes the branch at the current head, and takes the edits along when
+asked (as a checkout does in the IDE), then opens it. The keys: ↑↓, Enter, → into a submenu, ← back, Escape.
 
 ### Edits
 
 The pencil over the diff makes the right side (the pull request's head) editable; Commit and Push commits the edits
 to the pull request's branch, with Amend and Undo. Amend keeps the amended commit's author and date, as `git commit
 --amend` does; its committer is the one set in Commit Options, else the author set there, else the token's account.
-Edits are kept on the device until committed; an edited file has a dot in the tree and "edited here" over its diff. A file that is not valid UTF-8, or has both CRLF and LF line endings,
+Edits are kept on the device until committed, per repository and branch: a pull request's edits are its head
+branch's (in the fork, for a pull request from one), and its view and the branch's view show and commit the same edits
+(a file the pull request does not change, or a new file, shows among its files too). An edited file has a dot in the
+tree and "edited here" over its diff. A file that is not valid UTF-8, or has both CRLF and LF line endings,
 opens read-only (its label says why), as an edit would change the rest of the file too.
 
-The **Shelf**, a tab next to Commit as in the IDE, keeps edits put aside, newest first: Shelve Changes in the Commit
+The **Shelf**, a tab next to Commit as in the IDE, keeps a branch's edits put aside, newest first: Shelve Changes in the Commit
 tab moves the checked edits there, under a name (the commit message, else "Changes of" the date), and when the pull
 request gets new commits that change an edited file, the edit goes there instead of on the new version (an older edit
 replaced by a newer one too). A shelved file shows against its current version (the head's, with its edit if it has one), read-only.
