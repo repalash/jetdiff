@@ -62,7 +62,7 @@ async function withStorage(page, context, items) {
 const keys = (page) => page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('jd.')).sort())
 const DATA = {'jd.recent': [{key: 'pr=a/b/1', title: 'A', label: 'a/b#1'}], 'jd.viewed.a/b/#1': ['x'], 'jd.viewed.a/b/#1.pending': {x: true},
     'jd.offline': [{owner: 'a', repo: 'b', prs: [{number: 1, title: 'A'}], at: 1}], 'jd.identity': {author: {name: 'A', email: 'a@example.com'}, committer: null},
-    'jd.fontSize': 15, 'jd.edits': {'a/b#1': {head: 'h', files: {'x.txt': 'edited\n'}}}}
+    'jd.fontSize': 15, 'jd.edits': {'a/b:main': {head: 'h', files: {'x.txt': 'edited\n'}}}}
 
 test('Sign out asks first, revokes the token, and removes the data saved on this device but not the edits', async ({page, context}) => {
     const logouts = await withStorage(page, context, {...DATA, 'jd.token': 'tok1', 'jd.tokenExpires': String(Date.now() + 3600000)})

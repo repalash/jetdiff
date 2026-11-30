@@ -1,5 +1,5 @@
 import fs from 'node:fs'
-import {test, expect, ready, recorded, fakePr, FIXTURE_DIR, PR, HEAD} from './fixture.js'
+import {test, expect, ready, recorded, fakePr, fakeSha, FIXTURE_DIR, PR, HEAD} from './fixture.js'
 
 test.use({token: true})
 
@@ -8,7 +8,7 @@ const FILE = 'plugins/cloud/src/auth/CloudAuth.ts'
 const FILE2 = 'plugins/cloud/tests/auth.test.ts'
 const NEW = 'c0ffee'.padEnd(40, '0')
 const OLD = 'beef'.padEnd(40, '0')
-const KEY = 'repalash/threepipe#193'
+const KEY = 'repalash/threepipe:fix/release-review-next0'
 const pr = recorded(`${R}/pulls/193`)
 const AUTHOR = {name: 'Original Author', email: 'original@example.com', date: '2026-01-01T00:00:00Z'}
 
@@ -349,4 +349,23 @@ test('a Viewed mark queued offline for a file that changed since is dropped, not
     await expect.poll(() => marked).toEqual([FILE2])
     await expect.poll(() => page.evaluate((k) => JSON.parse(localStorage.getItem(k)), key)).toEqual({})
     await expect(page.locator('#chk-viewed')).not.toBeChecked()
+})
+
+test('the edits of a pull request from a fork are kept under the fork\'s branch, and commit there', async ({page}) => {
+    const {github} = page
+    const tpl = recorded(`${R}/pulls/193`)
+    const fork = {...tpl.head.repo, name: 'threepipe-fork', full_name: 'someone/threepipe-fork', owner: {...tpl.head.repo.owner, login: 'someone'}}
+    const pr = fakePr(github, 9020, [{filename: 'a.txt', old: 'a\n', new: 'b\n'}], {head: {...tpl.head, sha: fakeSha(0xbead), ref: 'their-branch', repo: fork}})
+    const asked = []
+    github.handle(({path}) => { asked.push(path) })
+    await seedOnce(page, seed('jd.edits', {'someone/threepipe-fork:their-branch': {head: pr.head, files: {'a.txt': 'my edit\n'}}}))
+    await page.goto(`${pr.url}&file=a.txt`)
+    await ready(page)
+    await expect(page.locator('#tree .tr-file.edited')).toHaveAttribute('data-file', 'a.txt')
+    await expect(page.locator('.sbs-right .view-lines')).toContainText('my edit')
+    await page.locator('#btn-commit').click()
+    await expect(page.locator('#cmt-to')).toHaveText('to their-branch')
+    await page.locator('#cmt-msg').fill('m')
+    await page.locator('#cmt-go').click()
+    await expect.poll(() => asked).toContain('/repos/someone/threepipe-fork/git/ref/heads/their-branch')
 })

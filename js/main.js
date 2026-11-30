@@ -32,6 +32,17 @@ const prHref = (r, n) => `?pr=${r.owner}/${r.repo}/${n}`
 const prState = (pr) => pr.merged_at ? 'merged' : pr.draft ? 'draft' : pr.state
 /** A PR's full changes, not one of its commits or a range of them. */
 const fullPr = (cs) => !!cs?.pr && !cs.commit && !cs.range
+/**
+ * The branch the view's edits go to: {owner, repo, branch}, a PR's head (in another repository for a fork); null for a
+ * commit or a compare, or a PR whose head repository is gone.
+ */
+function editWhereOf(cs) {
+    const head = cs?.pr?.head
+    return head?.repo ? {owner: head.repo.owner.login, repo: head.repo.name, branch: head.ref} : null
+}
+/** Edits are stored per branch, shared by every view of it: 'owner/repo:branch'. */
+const editKeyOf = (w) => `${w.owner}/${w.repo}:${w.branch}`
+const whereName = (w) => `${w.owner}/${w.repo}`
 const subject = (c) => firstLine(c.commit.message)
 const commitAuthor = (c) => c.author?.login || c.commit.author?.name || ''
 const commitDate = (c) => c.commit.author?.date || c.commit.committer?.date
@@ -248,7 +259,7 @@ function tokenDialog() {
     }
 }
 
-/** The stored edits not committed yet, of every pull request: carried, waiting for their head, and shelved. */
+/** The stored edits not committed yet, of every branch: carried, waiting for their head, and shelved. */
 function storedEditCount() {
     flushEdits()
     return Object.values(editStore()).reduce((n, e) => n + Object.keys(e?.files || {}).length + (e?.pending?.length || 0)
@@ -269,7 +280,7 @@ async function removeDeviceData() {
     renderRecordedBar()
 }
 
-/** Removes every edit not committed yet, of every pull request. */
+/** Removes every edit not committed yet, of every branch. */
 function removeEdits() {
     clearTimeout(saveTimer)
     state.edits = new Map()
@@ -470,8 +481,10 @@ const state = {
     loadId: 0,
     fileLoadId: 0,
     tree: null,
-    edits: new Map(), // path -> edited text of the open PR's head, not committed yet (empty off the PR's full changes)
-    editKey: null, // the PR the edits belong to ('owner/repo#n'), null when not on a PR's full changes
+    edits: new Map(), // path -> edited text of the branch's head, not committed yet (empty off a PR's full changes)
+    where: null, // the branch of the view shown, whose Shelf shows (editWhereOf)
+    editWhere: null, // the branch whose edits show, null when not on a PR's full changes; kept while a load attaches the next
+    editKey: null, // its key in storage (editKeyOf)
     editHead: null, // the head commit the edits were made on
     editsBase: new Map(), // the edits as this tab last read or wrote them in storage: the others are its own changes
     editsUnsaved: false, // storage refused the last write of the edits
@@ -593,6 +606,7 @@ async function openTarget(target, file) {
     state.fileLoadId++
     state.fileCtl?.abort()
     state.cs = null
+    state.where = null
     state.order = []
     state.index = -1
     state.shelfShown = null
@@ -635,15 +649,19 @@ async function openTarget(target, file) {
     if (id !== state.loadId) return
     // the change set is shown with its edits only: until then, a commit would put edits made on the previous head
     // onto this one
-    const edits = await attachEdits(target, cs, id, signal)
+    const where = editWhereOf(cs)
+    const key = where && fullPr(cs) ? editKeyOf(where) : null
+    const edits = await attachEdits(where, key, cs.headSha, id, signal)
     if (!edits) return
     state.cs = cs
-    state.editKey = fullPr(cs) ? prKey(target) : null
-    state.editHead = fullPr(cs) ? cs.headSha : null
+    state.where = where
+    state.editWhere = key ? where : null
+    state.editKey = key
+    state.editHead = key ? cs.headSha : null
     state.edits = edits
     state.editsBase = new Map(edits)
     state.ready = true
-    if (fullPr(cs) && $('#cmt-amend')?.checked) loadHeadMessage().then(() => renderCommitPanel(false))
+    if (key && $('#cmt-amend')?.checked) loadHeadMessage().then(() => renderCommitPanel(false))
     const pk = prKey(target)
     let tab = state.tab
     if (state.lastPr !== pk) {
@@ -2298,15 +2316,15 @@ window.addEventListener('drop', (e) => {
     loadPacks(files)
 })
 
-/** Edits belong to one head of one PR; null when not showing a PR's full changes. */
-function headKey() {
-    return fullPr(state.cs) ? `${prKey(state.target)}@${state.cs.headSha}` : null
+/** Why the edits shown cannot be committed here, else null. */
+function editBlocked() {
+    const pr = state.cs?.pr
+    if (!state.editKey) return 'Only the full changes of an open pull request can be edited and committed.'
+    if (pr && pr.state !== 'open') return 'Only the files of an open pull request can be edited'
+    return null
 }
 
-function canEditPr() {
-    const pr = state.cs?.pr
-    return !!(headKey() && pr.state === 'open' && pr.head?.repo)
-}
+const canEditPr = () => !editBlocked()
 
 function canEdit(f = currentFile()) {
     return !!(f && canEditPr() && f.status !== 'removed' && !isImagePath(f.path))
@@ -2373,14 +2391,14 @@ function renderEdits() {
     saveEdits()
 }
 
-// stored per PR with the head they were made on, so they survive a reload or a closed browser: {head, files},
+// stored per branch (editKeyOf: a PR's edits are its head branch's) with the head they were made on, so they survive a reload or a closed browser: {head, files},
 // `pending`: [{path, head, text}] edits of another head not carried over to `head` yet (a read failed, or another tab
 // was on that head), tried again on each load, and `shelf`: [{id, name?, reason?, date, files: [{path, head, text}]}]
 // edits put aside, not applied: shelved by the user (`name`), or by a load (`reason` 'changed': the file changed on
 // GitHub since; 'replaced': the file was edited again since), newest first
 const editStore = () => store.get('edits', {}) || {}
 
-/** Stores `fn(entry)` as the PR's entry, read afresh as another tab may have written it; false when not kept. */
+/** Stores `fn(entry)` as the branch's entry, read afresh as another tab may have written it; false when not kept. */
 function writeStoredEdits(key, fn) {
     const all = editStore()
     const e = fn(all[key] || {})
@@ -2425,21 +2443,21 @@ function flushEdits() {
 }
 
 /**
- * The edits of `cs` (path -> text), or null when a newer load started; none off a PR's full changes (they stay stored).
- * An edit made on another head is carried over when its file is the same at both heads, shelved when it changed, and
- * kept as it is when a read fails (tried again on the next load).
+ * The edits of the branch `where` stored under `key` (path -> text) for its head `head`, or null when a newer load
+ * started; none without a key, off a PR's full changes (they stay stored). An edit made on another head is carried over
+ * when its file is the same at both heads, shelved when it changed, and kept as it is when a read fails (tried again on
+ * the next load).
  */
-async function attachEdits(t, cs, id, signal) {
+async function attachEdits(where, key, head, id, signal) {
     flushEdits()
-    if (!fullPr(cs)) return new Map()
-    const key = prKey(t), head = cs.headSha
+    if (!key) return new Map()
     const held = (e) => [
         ...(e.head && e.head !== head ? Object.entries(e.files || {}).map(([path, text]) => ({path, head: e.head, text})) : []),
         ...(e.pending || []),
     ]
     const same = new Map() // 'head:path' -> whether the file is the same at that head and at cs's
     await Promise.all(held(editStore()[key] || {}).map(async ({path, head: h}) => {
-        const s = await sameAt(t, path, h, head, signal)
+        const s = await sameAt(where, path, h, head, signal)
         if (s !== undefined) same.set(`${h}:${path}`, s)
     }))
     if (id !== state.loadId) return null
@@ -2478,16 +2496,18 @@ async function attachEdits(t, cs, id, signal) {
     return new Map(Object.entries(files))
 }
 
-/** Whether `path` is the same at commits `a` and `b`; undefined when it could not be read. */
-async function sameAt(t, path, a, b, signal) {
+/**
+ * Whether `path` is the same at commits `a` and `b` of the repository `where`, missing at both counting as the same (a
+ * new file); undefined when it could not be read.
+ */
+async function sameAt(where, path, a, b, signal) {
     if (a === b) return true
+    const read = (ref) => getFileContent(where.owner, where.repo, ref, path, {signal}).catch((e) => { if (e.status === 404) return null; throw e })
     try {
-        const [x, y] = await Promise.all([getFileContent(t.owner, t.repo, a, path, {signal}), getFileContent(t.owner, t.repo, b, path, {signal})])
+        const [x, y] = await Promise.all([read(a), read(b)])
+        if (!x || !y) return !x && !y
         return !x.binary && !y.binary && x.text === y.text
-    } catch (e) {
-        // missing at one of them: changed
-        if (e.status === 404) return false
-    }
+    } catch { /* read again on the next load */ }
 }
 
 // The Shelf, as in the IDE: edits put aside, by the user (Shelve Changes) or by a load. A shelved file shows against its
@@ -2497,18 +2517,18 @@ async function sameAt(t, path, a, b, signal) {
 const SHELF_REASONS = {changed: 'Changed on GitHub since edited', replaced: 'Replaced by a newer edit'}
 const shelfName = (s) => s.name || SHELF_REASONS[s.reason] || 'Shelved changes'
 const shelfId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
-/** The pull request whose Shelf shows, else null. */
-const shelfKey = () => state.target?.type === 'pr' ? prKey(state.target) : null
-/** The pull request's head now (also while one of its commits shows). */
-const prHead = () => state.cs?.pr?.head.sha
-/** The PR's Shelf, newest first. */
+/** The branch whose Shelf shows, else null. */
+const shelfKey = () => state.where ? editKeyOf(state.where) : null
+/** The branch's head now (also while one of a pull request's commits shows). */
+const shelfHead = () => state.cs?.pr?.head.sha ?? state.cs?.headSha
+/** The branch's Shelf, newest first. */
 const shelfOf = (key) => [...editStore()[key]?.shelf || []].sort((a, b) => b.date - a.date)
 
-/** The edit of `path` made on the PR's head now, if any. */
+/** The edit of `path` made on the branch's head now, if any. */
 function currentEdit(path) {
-    if (fullPr(state.cs)) return state.edits.get(path)
+    if (state.editKey) return state.edits.get(path)
     const e = editStore()[shelfKey()]
-    return e?.head === prHead() ? e.files?.[path] : undefined
+    return e?.head === shelfHead() ? e.files?.[path] : undefined
 }
 
 // 'repo:shelved on:head:path' -> whether the file is the same at the two commits: true or false, null while it is read,
@@ -2516,11 +2536,11 @@ function currentEdit(path) {
 const shelfChecks = new Map()
 
 function shelfSame(f) {
-    const t = state.target, head = prHead()
-    const k = `${repoName(t)}:${f.head}:${head}:${f.path}`
+    const w = state.where, head = shelfHead()
+    const k = `${whereName(w)}:${f.head}:${head}:${f.path}`
     if (!shelfChecks.has(k)) {
         shelfChecks.set(k, null)
-        sameAt(t, f.path, f.head, head).then((s) => { shelfChecks.set(k, s ?? 'error'); renderShelf() })
+        sameAt(w, f.path, f.head, head).then((s) => { shelfChecks.set(k, s ?? 'error'); renderShelf() })
     }
     return shelfChecks.get(k)
 }
@@ -2528,8 +2548,8 @@ function shelfSame(f) {
 /** Why the shelved file `f` cannot be unshelved now, else null. */
 function unshelveWhy(f) {
     const name = baseName(f.path)
-    if (!fullPr(state.cs)) return 'Unshelve puts edits on the full changes of the pull request: choose All commits'
-    if (!canEditPr()) return 'Only the files of an open pull request can be edited'
+    if (!state.editKey) return 'Unshelve puts edits on the full changes of the pull request: choose All commits'
+    if (editBlocked()) return editBlocked()
     if (!state.ready) return 'The pull request is loading'
     if (state.edits.has(f.path)) return `${name} has an edit now: commit it or roll it back first (a merge is not built yet)`
     const s = shelfSame(f)
@@ -2569,7 +2589,7 @@ function renderShelf() {
     const sel = shelfSelection(list)
     $('#shelf-list').innerHTML = list.map((s) => shelfEntryHtml(s, sel)).join('') || `<div class="tree-msg dim">${key
         ? 'Nothing shelved. Edits put aside land here: <b>Shelve Changes</b> in the Commit tab, and edits of files that changed on GitHub since.'
-        : 'The Shelf keeps the edits of a pull request.'}</div>`
+        : 'The Shelf keeps the edits of a branch.'}</div>`
     const why = sel ? sel.files.map(unshelveWhy) : []
     const ok = why.filter((w) => !w).length, many = why.length > 1
     const none = !sel && 'Nothing shelved'
@@ -2635,7 +2655,7 @@ function onShelfClick(e) {
     showShelved(state.shelfSel)
 }
 
-/** Takes the files `paths` out of the PR `key`'s shelf entry `id`; an entry left empty goes. */
+/** Takes the files `paths` out of the branch `key`'s shelf entry `id`; an entry left empty goes. */
 function dropShelved(key, id, paths) {
     writeStoredEdits(key, (e) => ({...e, shelf: (e.shelf || []).map((s) => s.id === id ? {...s, files: s.files.filter((f) => !paths.includes(f.path))} : s)}))
     renderShelf()
@@ -2672,7 +2692,7 @@ function deleteSelected({entry, files, file}) {
         {label: 'Undo', run: () => restoreShelved(key, entry, paths)})
 }
 
-/** Puts the files `paths` of `entry`, as it was before they were deleted, back on the PR `key`'s Shelf. */
+/** Puts the files `paths` of `entry`, as it was before they were deleted, back on the branch `key`'s Shelf. */
 function restoreShelved(key, entry, paths) {
     writeStoredEdits(key, (e) => {
         const shelf = [...e.shelf || []], i = shelf.findIndex((s) => s.id === entry.id)
@@ -2715,7 +2735,7 @@ async function showShelved(sel) {
     const id = ++state.fileLoadId
     disarmStep()
     setLoading(true)
-    const head = prHead()
+    const head = shelfHead()
     const {signal, joined} = fileLoad()
     const load = contentOf(head, f.path, signal)
     joined()
@@ -2744,7 +2764,7 @@ async function showShelved(sel) {
             + `<span class="path">${esc(f.path)}</span><span class="dim">edited on ${short(f.head)}</span>`,
         right: `${icons.lock}<span class="sha">${short(head)}</span><span class="dim">Current version</span>`
             + (edit !== undefined ? '<span class="tag tag-ed" title="Edited here and not committed yet">with your edit</span>' : '')
-            + (c.missing ? '<span class="tag tag-note" title="The file is not at the head of the pull request">no such file</span>' : ''),
+            + (c.missing ? '<span class="tag tag-note" title="The file is not at the head of the branch">no such file</span>' : ''),
     }
     try {
         if (renderer() === 'sbs') {
@@ -2860,10 +2880,10 @@ function headCommitMessage() {
 
 // cs.commits stops at 250 and misses a push made since the load: the message is read from the commit itself
 async function loadHeadMessage() {
-    const sha = state.editHead, pr = state.cs?.pr
-    if (!sha || !pr?.head?.repo || headCommitMessage() !== null) return
+    const sha = state.editHead, w = state.editWhere
+    if (!sha || !w || headCommitMessage() !== null) return
     try {
-        state.headMessage = {sha, text: (await getGitCommit(pr.head.repo.owner.login, pr.head.repo.name, sha)).message || ''}
+        state.headMessage = {sha, text: (await getGitCommit(w.owner, w.repo, sha)).message || ''}
     } catch (e) {
         // a snapshot has no such response: its list of commits is complete and current
         const last = state.cs.commits?.at(-1)
@@ -2901,20 +2921,18 @@ function renderCommitPanel(tree = true) {
             state.cmtTree.select(currentFile()?.path)
         } else {
             state.cmtTree.clear()
-            const t = state.target
-            const stored = !headKey() && t?.type === 'pr' && Object.keys(editStore()[prKey(t)]?.files || {}).length
+            const stored = !state.editKey && state.where && Object.keys(editStore()[shelfKey()]?.files || {}).length
             $('#cmt-tree').innerHTML = `<div class="tree-msg dim">${stored
                 ? `Your ${plural(stored, 'edited file')} ${stored === 1 ? 'is' : 'are'} kept on the pull request's head: choose <b>All commits</b> to see and commit ${stored === 1 ? 'it' : 'them'}.`
                 : canEditPr()
-                    ? `No changes. Turn on editing with the pencil (${icons.pencil}) over the diff, edit the right side, and commit here to <b>${esc(state.cs.pr.head.ref)}</b>.`
-                    : 'Only the full changes of an open pull request can be edited and committed.'}</div>`
+                    ? `No changes. Turn on editing with the pencil (${icons.pencil}) over the diff, edit the right side, and commit here to <b>${esc(state.editWhere.branch)}</b>.`
+                    : esc(editBlocked())}</div>`
         }
     }
     const amend = $('#cmt-amend').checked
     $('#cmt-shelve').disabled = !included.length || !state.ready
     $('#cmt-count').textContent = files.length ? `${included.length} modified` : ''
-    const pr = state.cs?.pr
-    $('#cmt-to').innerHTML = pr ? `to ${icons.branch}<span>${esc(pr.head.ref)}</span>` : ''
+    $('#cmt-to').innerHTML = state.editKey ? `to ${icons.branch}<span>${esc(state.editWhere.branch)}</span>` : ''
     const id = identity()
     // an amend keeps the commit's author and date, as git does; the committer is who amends
     const committer = id.committer || id.author
@@ -3004,12 +3022,11 @@ async function doCommit() {
         toast('Committing needs a GitHub token with Contents: write', 'error')
         return tokenDialog()
     }
-    const {pr} = state.cs
+    const where = state.editWhere
     const amend = $('#cmt-amend').checked
     const message = $('#cmt-msg').value.trim()
     const paths = checkedEdits()
-    if (amend && !confirm(`Amend replaces the last commit of ${pr.head.ref} (a force push). Continue?`)) return
-    const where = {owner: pr.head.repo.owner.login, repo: pr.head.repo.name, branch: pr.head.ref}
+    if (amend && !confirm(`Amend replaces the last commit of ${where.branch} (a force push). Continue?`)) return
     state.committing = true
     $('#cmt-err').hidden = true
     renderCommitPanel(false)
@@ -3027,7 +3044,7 @@ async function doCommit() {
         $('#cmt-amend').checked = false
         state.cmtTyped = ''
         renderEdits()
-        toast(`${amend ? 'Amended' : 'Committed'} ${sha.slice(0, 7)} and pushed to ${pr.head.ref}`, 'info', 10000, {
+        toast(`${amend ? 'Amended' : 'Committed'} ${sha.slice(0, 7)} and pushed to ${where.branch}`, 'info', 10000, {
             label: 'Undo', run: () => undoCommit(where, previous, sha, key, committed),
         })
         if (await waitForHead(sha, ++state.commitGen)) reloadTarget()
@@ -3036,7 +3053,7 @@ async function doCommit() {
         if (err.network || err.status === 503 || !navigator.onLine) m = state.editsUnsaved
             ? 'No network, and this device could not save your edits: keep this tab open, and Commit and Push once you are online again.'
             : 'No network: your edits are kept on this device. Commit and Push once you are online again.'
-        else if (err.status === 403 || err.status === 404) m += `. The token needs Contents: write on ${pr.head.repo.full_name}.`
+        else if (err.status === 403 || err.status === 404) m += `. The token needs Contents: write on ${whereName(where)}.`
         showError($('#cmt-err'), m)
     } finally {
         state.committing = false
@@ -3277,7 +3294,7 @@ function editorContext(ed) {
     if (state.shelfShown) {
         // the shelved text is at no commit; the current version is the head's file (Back shows it on its own)
         const {path} = state.shelfShown
-        return ed === state.sbs?.right || ed === state.unified?.getModifiedEditor() ? {path, side: 'outside', ref: prHead(), lang: languageForPath(path)} : null
+        return ed === state.sbs?.right || ed === state.unified?.getModifiedEditor() ? {path, side: 'outside', ref: shelfHead(), lang: languageForPath(path)} : null
     }
     const lang = languageForPath(f.path)
     if (ed === state.sbs?.left || ed === state.unified?.getOriginalEditor()) return {path: f.prevPath || f.path, side: 'base', ref: cs.baseSha, lang}

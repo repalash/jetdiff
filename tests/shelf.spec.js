@@ -8,7 +8,7 @@ const R = '/repos/repalash/threepipe'
 const FILE = 'plugins/cloud/src/auth/CloudAuth.ts'
 const FILE2 = 'plugins/cloud/tests/auth.test.ts'
 const OLD = 'beef'.padEnd(40, '0')
-const KEY = 'repalash/threepipe#193'
+const KEY = 'repalash/threepipe:fix/release-review-next0'
 const pr = recorded(`${R}/pulls/193`)
 
 /** The recorded pull request, open so that its files can be edited. OLD, an older head, reads as its head but for the files `changed`. */
