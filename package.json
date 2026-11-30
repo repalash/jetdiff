@@ -12,6 +12,7 @@
     "record": "node tools/record-snapshot.cjs",
     "pack": "python3 tools/make-pack.py",
     "themes": "node tools/material-themes.mjs",
+    "ide-themes": "node tools/ide-themes.mjs",
     "vendor": "node tools/site.mjs"
   },
   "devDependencies": {

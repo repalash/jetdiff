@@ -5,6 +5,7 @@
 
 import fs from 'node:fs'
 import path from 'node:path'
+import {SYNTAX} from './scheme-scopes.mjs'
 
 const repo = process.argv[2]
 if (!repo) { console.error('usage: node tools/material-themes.mjs <material-theme-ui-lite checkout>'); process.exit(1) }
@@ -38,47 +39,6 @@ function attr(scheme, name, depth = 0) {
     if (!a.FOREGROUND && !a.BACKGROUND && a.base) return attr(scheme, a.base, depth + 1)
     return a
 }
-
-// IDE scheme attributes (the first one that exists) -> TextMate scopes. Later entries win over earlier ones for the
-// same scope; TextMate also prefers the more specific scope.
-const SYNTAX = [
-    [['DEFAULT_IDENTIFIER', 'DEFAULT_LOCAL_VARIABLE'], ['variable', 'variable.other.readwrite', 'meta.definition.variable variable.other']],
-    [['DEFAULT_OPERATION_SIGN'], ['keyword.operator', 'keyword.operator.assignment', 'keyword.operator.arithmetic', 'keyword.operator.logical', 'keyword.operator.comparison', 'keyword.operator.relational', 'keyword.operator.ternary', 'keyword.operator.optional', 'keyword.operator.spread', 'keyword.operator.type.annotation']],
-    [['DEFAULT_BRACES', 'DEFAULT_PARENTHS'], ['punctuation', 'meta.brace', 'punctuation.definition.block', 'punctuation.definition.parameters', 'meta.brace.round', 'meta.brace.square', 'punctuation.definition.template-expression']],
-    [['DEFAULT_DOT'], ['punctuation.accessor', 'punctuation.separator.period', 'punctuation.separator.dot']],
-    [['DEFAULT_COMMA'], ['punctuation.separator.comma', 'punctuation.separator.parameter']],
-    [['DEFAULT_SEMICOLON'], ['punctuation.terminator']],
-    [['DEFAULT_KEYWORD'], ['keyword', 'keyword.control', 'storage', 'storage.type', 'storage.modifier', 'keyword.operator.new', 'keyword.operator.expression', 'keyword.operator.instanceof', 'keyword.operator.typeof', 'keyword.operator.delete', 'keyword.operator.in', 'keyword.operator.of', 'keyword.operator.void', 'variable.language', 'variable.language.this', 'variable.language.super', 'support.type.primitive', 'support.type.builtin', 'keyword.other']],
-    [['DEFAULT_STRING'], ['string', 'punctuation.definition.string', 'string.template', 'string.quoted']],
-    [['DEFAULT_VALID_STRING_ESCAPE'], ['constant.character.escape']],
-    [['JS.REGEXP', 'DEFAULT_STRING'], ['string.regexp']],
-    [['DEFAULT_NUMBER'], ['constant.numeric']],
-    [['DEFAULT_CONSTANT'], ['constant.language', 'support.constant', 'variable.other.enummember']],
-    [['DEFAULT_LINE_COMMENT'], ['comment', 'comment.line', 'punctuation.definition.comment']],
-    [['DEFAULT_BLOCK_COMMENT'], ['comment.block']],
-    [['DEFAULT_DOC_COMMENT'], ['comment.block.documentation']],
-    [['DEFAULT_DOC_COMMENT_TAG'], ['storage.type.class.jsdoc', 'keyword.other.documentation', 'storage.type.class.doxygen']],
-    [['JS.PARAMETER', 'DEFAULT_PARAMETER'], ['variable.parameter', 'meta.parameters variable']],
-    [['JS.INSTANCE_MEMBER_VARIABLE', 'DEFAULT_INSTANCE_FIELD'], ['variable.other.property', 'variable.other.object.property', 'meta.object-literal.key', 'support.variable.property', 'variable.other.constant.property', 'entity.name.tag.yaml', 'support.type.property-name.json', 'meta.object.member']],
-    [['DEFAULT_STATIC_FIELD'], ['variable.other.property.static']],
-    [['DEFAULT_FUNCTION_DECLARATION'], ['entity.name.function', 'meta.definition.method entity.name.function', 'meta.definition.function entity.name.function']],
-    [['JS.INSTANCE_MEMBER_FUNCTION', 'DEFAULT_FUNCTION_CALL'], ['meta.function-call entity.name.function', 'support.function', 'meta.method-call entity.name.function', 'entity.name.function.member']],
-    [['DEFAULT_CLASS_NAME'], ['entity.name.type', 'entity.name.class', 'support.class', 'entity.other.inherited-class', 'new.expr entity.name.type', 'entity.name.type.class', 'support.type']],
-    [['DEFAULT_INTERFACE_NAME'], ['entity.name.type.interface']],
-    [['TS.TYPE_PARAMETER'], ['entity.name.type.parameter']],
-    [['DEFAULT_METADATA'], ['meta.decorator', 'punctuation.decorator', 'entity.name.function.decorator', 'storage.type.annotation']],
-    [['DEFAULT_PREDEFINED_SYMBOL'], ['support.variable', 'support.function.builtin', 'variable.language.arguments']],
-    [['HTML_TAG_NAME', 'DEFAULT_TAG'], ['entity.name.tag', 'punctuation.definition.tag']],
-    [['HTML_ATTRIBUTE_NAME', 'DEFAULT_ATTRIBUTE'], ['entity.other.attribute-name']],
-    [['CSS.PROPERTY_NAME'], ['support.type.property-name', 'support.type.property-name.css', 'meta.property-name']],
-    [['CSS.PROPERTY_VALUE'], ['support.constant.property-value', 'meta.property-value']],
-    [['MARKDOWN_HEADER_LEVEL_1', 'DEFAULT_KEYWORD'], ['markup.heading', 'entity.name.section', 'punctuation.definition.heading']],
-    [['MARKDOWN_CODE_SPAN', 'DEFAULT_STRING'], ['markup.inline.raw', 'markup.raw']],
-    [['MARKDOWN_LINK_TEXT', 'DEFAULT_FUNCTION_CALL'], ['markup.underline.link', 'string.other.link']],
-    [['MARKDOWN_BOLD'], ['markup.bold']],
-    [['MARKDOWN_ITALIC'], ['markup.italic']],
-    [['MARKDOWN_BLOCK_QUOTE', 'DEFAULT_LINE_COMMENT'], ['markup.quote']],
-]
 
 function fontStyle(a) {
     const t = +(a.FONT_TYPE || 0)
@@ -120,8 +80,13 @@ for (const v of VARIANTS) {
     themes.push({
         id: 'material-' + v.toLowerCase().replace(/\s+/g, '-'),
         name: `Material ${v}`,
+        title: `Material ${v}`,
+        group: 'Material Theme UI',
         dark: !!ui.dark,
-        ui: Object.fromEntries(Object.entries(c).map(([k, val]) => [k, val.length === 9 ? val : val.toLowerCase()])),
+        // Shiki's Material theme colors the scopes the IDE scheme does not map (editor.js)
+        base: ui.dark ? 'material-theme-darker' : 'material-theme-lighter',
+        // `on` (a toggled button) is the highlight color, as the borders of popups are
+        ui: Object.fromEntries([...Object.entries(c), ['on', c.hl]].map(([k, val]) => [k, val.length === 9 ? val : val.toLowerCase()])),
         editor: {
             bg,
             fg: hex(text.FOREGROUND) || c.white,
