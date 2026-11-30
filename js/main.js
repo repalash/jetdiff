@@ -6,7 +6,7 @@ import {
 } from './github.js'
 import {
     applyTheme, applyThemeCss, DEFAULT_THEME, ensureLanguage, fullWidthSelection, HOVER, languageForPath, languageName, loadMonaco,
-    MONACO_THEME, themeById, THEMES, DIFF_COLORS,
+    MONACO_THEME, themeById, THEMES, diffFill,
 } from './editor.js'
 import {SideBySideViewer} from './sbs.js'
 import {FileTree} from './tree.js'
@@ -1684,7 +1684,7 @@ function settingsMenu(anchor) {
 function appMenu(anchor) {
     openMenu(anchor, [
         {html: 'Appearance'},
-        {label: `Theme: ${esc(themeById(settings.theme).name)} ▸`, keepOpen: true, action: () => themeMenu(anchor)},
+        {label: `Theme: ${esc(themeById(settings.theme).title)} ▸`, keepOpen: true, action: () => themeMenu(anchor)},
         '-',
         {html: `Editor font <span class="dim">(${fontSize()}px, code only)</span>`},
         {label: 'Increase Font Size', hint: `${MOD}=`, keepOpen: true, action: () => { changeFont(1); appMenu(anchor) }},
@@ -1740,13 +1740,17 @@ function changeFont(delta) {
     toast(`Editor font ${fontSize()}px`, 'info', 1200)
 }
 
+// by source, in the source's order; a source with several of both kinds (Material Theme UI) split into dark and light
 function themeMenu(anchor) {
     const item = (t) => ({label: esc(t.name), checked: t.id === settings.theme, action: () => setThemeId(t.id)})
-    openMenu(anchor, [
-        {html: 'Dark'}, ...THEMES.filter((t) => t.dark).map(item),
-        '-',
-        {html: 'Light'}, ...THEMES.filter((t) => !t.dark).map(item),
-    ], {align: 'right'})
+    const groups = [...new Set(THEMES.map((t) => t.group))].map((g) => THEMES.filter((t) => t.group === g))
+    openMenu(anchor, groups.flatMap((themes, i) => {
+        const g = esc(themes[0].group), dark = themes.filter((t) => t.dark), light = themes.filter((t) => !t.dark)
+        const items = dark.length > 1 && light.length > 1
+            ? [{html: `${g} <span class="dim">dark</span>`}, ...dark.map(item), {html: `${g} <span class="dim">light</span>`}, ...light.map(item)]
+            : [{html: g}, ...themes.map(item)]
+        return i ? ['-', ...items] : items
+    }), {align: 'right'})
 }
 
 async function setThemeId(id) {
@@ -1762,7 +1766,7 @@ async function setThemeId(id) {
             showOutside({...state.outside, line: at.lineNumber, column: at.column})
         } else reopenFile(true)
     }
-    toast(theme.name, 'info', 1200)
+    toast(theme.title, 'info', 1200)
 }
 
 function applyHighlight() {
@@ -2479,7 +2483,7 @@ function linkMarkdownPanes(view, [ob, nb], lineChanges) {
         for (const l of links) {
             const a0 = l.o[0] + oy, a1 = l.o[1] + oy, b0 = l.n[0] + ny, b1 = l.n[1] + ny
             if (Math.max(a1, b1) < 0 || Math.min(a0, b0) > h) continue
-            ctx.fillStyle = DIFF_COLORS[l.type]
+            ctx.fillStyle = diffFill(ctx, l.type, 0, w)
             ctx.beginPath()
             ctx.moveTo(0, a0)
             ctx.bezierCurveTo(w / 2, a0, w / 2, b0, w, b0)
@@ -5413,7 +5417,7 @@ function actionItems() {
         !local && A(state.cs?.pr ? 'Open PR on GitHub' : isBranch(state.cs) ? 'Open Branch on GitHub' : 'Open on GitHub', () => window.open($('#btn-github').href, '_blank', 'noopener'), {ic: icons.github}),
         ...openOnGitHubItems().map((it) => A(it.label.replace(/<[^>]+>/g, '').replace(/^\s+/, ''), it.action, {ic: icons.external})),
         A('Reload', () => reloadTarget(), {ic: icons.refresh}),
-        ...THEMES.map((th) => A(`Theme: ${th.name}`, () => setThemeId(th.id), {toggle: s.theme === th.id, sub: th.dark ? 'dark' : 'light'})),
+        ...THEMES.map((th) => A(`Theme: ${th.title}`, () => setThemeId(th.id), {toggle: s.theme === th.id, sub: th.dark ? 'dark' : 'light'})),
         A('GitHub Access: Sign In or Token…', tokenDialog, {ic: icons.lock}),
         A('Start Page', () => go(location.pathname), {ic: icons.folder}),
     ].filter(Boolean)

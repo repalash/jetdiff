@@ -409,7 +409,8 @@ test.describe('a huge file', () => {
         await ready(page)
         const deleted = page.locator('.editor.modified .view-zones .view-line').first()
         await expect(deleted).toBeVisible()
-        expect(await deleted.evaluate((l) => new Set([...l.querySelectorAll('span[class^="mtk"]')].map((s) => s.className)).size)).toBeGreaterThan(3)
+        // a line drawn without its tokens is one class; IntelliJ Dark gives this one three (keyword, function, the rest)
+        expect(await deleted.evaluate((l) => new Set([...l.querySelectorAll('span[class^="mtk"]')].map((s) => s.className)).size)).toBeGreaterThan(2)
     })
 
     // Markdown as a long changelog has it, changed every 50 lines

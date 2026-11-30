@@ -1,4 +1,4 @@
-import {DIFF_COLORS, EDITOR_COLORS, fullWidthSelection, HOVER} from './editor.js'
+import {DIFF_COLORS, diffFill, EDITOR_COLORS, fullWidthSelection, HOVER} from './editor.js'
 import {caretLine, centredTop, changeFrom, normalizeChanges, StepOrigin} from './steps.js'
 import {appendKey} from './apply.js'
 import {pointTip} from './tooltip.js'
@@ -315,11 +315,13 @@ export class SideBySideViewer {
         const m = this.monaco
         const L = [], R = []
         const lane = m.editor.OverviewRulerLane.Full
-        const ruler = {mod: DIFF_COLORS.modifiedRuler, ins: DIFF_COLORS.insertedRuler, del: DIFF_COLORS.deletedRuler}
-        const mark = (t) => ({color: ruler[t], position: lane})
+        // a theme with no color for a modified block (diffFill) marks it as removed on the left, inserted on the right
+        const d = DIFF_COLORS, ruler = {ins: d.insertedRuler, del: d.deletedRuler}
+        const rulerL = {...ruler, mod: d.modifiedRuler || d.deletedRuler}, rulerR = {...ruler, mod: d.modifiedRuler || d.insertedRuler}
+        const markL = (t) => ({color: rulerL[t], position: lane}), markR = (t) => ({color: rulerR[t], position: lane})
         const lc = this.left.getModel().getLineCount(), rc = this.right.getModel().getLineCount()
         // marginClassName too: the band covers the gutter, so it runs on unbroken from the divider into the code
-        const band = (arr, from, to, t) => arr.push({range: new m.Range(from + 1, 1, to, 1), options: {isWholeLine: true, className: `dl-${t}`, marginClassName: `dl-${t}`, overviewRuler: mark(t)}})
+        const band = (arr, from, to, t) => arr.push({range: new m.Range(from + 1, 1, to, 1), options: {isWholeLine: true, className: `dl-${t}`, marginClassName: `dl-${t}`, overviewRuler: (arr === L ? markL : markR)(t)}})
         // a point (empty side) is a 2px line on the boundary below line `at`: 1px at the bottom of the line above and
         // 1px at the top of the line below (only the latter above line 1)
         const point = (arr, at, count, type) => {
@@ -336,7 +338,7 @@ export class SideBySideViewer {
             else {
                 if (!this.emptyR) point(R, c.r0, rc, t)
                 const line = Math.max(1, Math.min(c.r0, rc))
-                R.push({range: new m.Range(line, 1, line, 1), options: {overviewRuler: mark(t)}})
+                R.push({range: new m.Range(line, 1, line, 1), options: {overviewRuler: markR(t)}})
             }
             if (t !== 'mod' || this.highlight !== 'words') continue
             for (const ch of c.chars) {
@@ -414,7 +416,7 @@ export class SideBySideViewer {
             if (a1 === a0) { a0 = Math.round(a0) - 1; a1 = a0 + 2 }
             if (b1 === b0) { b0 = Math.round(b0) - 1; b1 = b0 + 2 }
             if (Math.max(a1, b1) < -2 || Math.min(a0, b0) > H + 2) continue
-            ctx.fillStyle = c.type === 'mod' ? DIFF_COLORS.modified : c.type === 'ins' ? DIFF_COLORS.inserted : DIFF_COLORS.deleted
+            ctx.fillStyle = diffFill(ctx, c.type === 'mod' ? 'modified' : c.type === 'ins' ? 'inserted' : 'deleted', x0, x1)
             ctx.fillRect(0, a0, x0, a1 - a0)
             ctx.fillRect(x1, b0, W - x1, b1 - b0)
             const k = this.curveW * 0.55

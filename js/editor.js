@@ -1,4 +1,5 @@
-import {THEMES} from './themes.js'
+import {THEMES as IDE_THEMES} from './ide-themes.js'
+import {THEMES as MATERIAL_THEMES} from './themes.js'
 
 // The libraries come from the site, at the versions index.html's import map names (tools/site.mjs copies them)
 const MONACO_BASE = import.meta.resolve('monaco-editor/min/vs')
@@ -9,8 +10,10 @@ const WORKER_URL = `${MONACO_BASE}/base/worker/workerMain.js`
 const grammar = (id) => import(`@shikijs/langs/dist/${id}.mjs`)
 const shikiTheme = (id) => import(`@shikijs/themes/dist/${id}.mjs`)
 
-export {THEMES}
-export const DEFAULT_THEME = 'material-darker'
+// IntelliJ's and VS Code's own themes, then Material Theme UI's; each has a `group` (its source) and a `title` (its name
+// with the source's, for where it shows alone)
+export const THEMES = [...IDE_THEMES, ...MATERIAL_THEMES]
+export const DEFAULT_THEME = 'intellij-dark'
 
 export let MONACO_THEME = 'jd-' + DEFAULT_THEME
 
@@ -19,8 +22,21 @@ export let MONACO_THEME = 'jd-' + DEFAULT_THEME
 export const HOVER = {enabled: matchMedia('(hover: hover)').matches, delay: 500}
 
 // the current variant's colors, updated in place by applyThemeCss (other modules hold these objects)
-export const DIFF_COLORS = {...THEMES[0].diff}
-export const EDITOR_COLORS = {...THEMES[0].editor}
+export const DIFF_COLORS = {...themeById(DEFAULT_THEME).diff}
+export const EDITOR_COLORS = {...themeById(DEFAULT_THEME).editor}
+
+/**
+ * The fill of a change's band from the old side at x0 to the new at x1 (`type`: modified, inserted or deleted). A theme
+ * with no color for a modified block (VS Code's) paints it as removed lines on the old side and inserted ones on the
+ * new: the band blends the two.
+ */
+export function diffFill(ctx, type, x0, x1) {
+    if (type !== 'modified' || DIFF_COLORS.modified) return DIFF_COLORS[type]
+    const g = ctx.createLinearGradient(x0, 0, x1, 0)
+    g.addColorStop(0, DIFF_COLORS.deleted)
+    g.addColorStop(1, DIFF_COLORS.inserted)
+    return g
+}
 
 const selStyle = document.createElement('style')
 document.head.appendChild(selStyle)
@@ -113,14 +129,13 @@ function loadLanguage(id) {
 const hex = (c) => (c || '').replace('#', '').slice(0, 6)
 
 const baseThemes = {}
-// Shiki's Material theme colors the scopes the IDE scheme does not map
-function baseTheme(dark) {
-    const id = dark ? 'material-theme-darker' : 'material-theme-lighter'
+// a Shiki theme that colors the scopes a theme's own rules leave out (the Material variants'); the others have it all
+function baseTheme(id) {
     return baseThemes[id] ??= shikiTheme(id).then((m) => m.default)
 }
 
 export function themeById(id) {
-    return THEMES.find((t) => t.id === id) || THEMES[0]
+    return THEMES.find((t) => t.id === id) || THEMES.find((t) => t.id === DEFAULT_THEME)
 }
 
 function onColor(hexColor) {
@@ -134,16 +149,19 @@ export function applyThemeCss(theme) {
     const a = (c, alpha) => (c.length === 7 ? c + alpha : c)
     const vars = {
         '--bg': u.bg, '--bg2': u.cs, '--bg-hover': u.button, '--bg-sel-focus': u.table,
-        '--border': u.border, '--border2': u.hl, '--bg-on': u.hl, '--bg-tab': u.second, '--popup': u.second,
+        '--border': u.border, '--border2': u.hl, '--bg-on': u.on, '--bg-tab': u.second, '--popup': u.second,
         '--popup-sel': u.selBg, '--fg': u.fg, '--fg-strong': u.white, '--fg-dim': u.text, '--fg-faint': u.dis,
         '--accent': u.accent, '--accent-bg': a(u.accent, '30'), '--on-accent': onColor(u.accent.slice(0, 7)),
         '--icon': u.fg, '--icon-dim': u.text, '--added': st.added, '--modified': st.modified, '--deleted': st.deleted,
         '--renamed': u.blue, '--danger': u.red, '--ed-bg': e.bg, '--sel': e.selection,
-        '--d-mod': d.modified, '--d-mod-w': d.modifiedWord, '--d-ins': d.inserted, '--d-ins-w': d.insertedWord,
-        '--d-del': d.deleted, '--d-del-w': d.deletedWord,
+        '--hover-border': u.hoverBorder, '--on-border': u.onBorder,
+        // a modified block on the new side (and where one side shows), and on the old (diffFill)
+        '--d-mod': d.modified || d.inserted, '--d-mod-w': d.modifiedWord || d.insertedWord,
+        '--d-mod-old': d.modified || d.deleted, '--d-mod-w-old': d.modifiedWord || d.deletedWord,
+        '--d-ins': d.inserted, '--d-ins-w': d.insertedWord, '--d-del': d.deleted, '--d-del-w': d.deletedWord,
     }
     const root = document.documentElement
-    for (const [k, v] of Object.entries(vars)) if (v) root.style.setProperty(k, v)
+    for (const [k, v] of Object.entries(vars)) v ? root.style.setProperty(k, v) : root.style.removeProperty(k)
     root.style.colorScheme = theme.dark ? 'dark' : 'light'
     root.dataset.theme = theme.dark ? 'dark' : 'light'
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', u.bg)
@@ -157,7 +175,7 @@ export async function applyTheme(monaco, theme) {
     applyThemeCss(theme)
     const name = 'jd-' + theme.id
     if (!highlighter.getLoadedThemes().includes(name)) {
-        const base = await baseTheme(theme.dark)
+        const base = theme.base ? await baseTheme(theme.base) : {}
         await highlighter.loadTheme({
             ...base, name, type: theme.dark ? 'dark' : 'light', fg: theme.editor.fg, bg: theme.editor.bg,
             colors: {...base.colors, 'editor.background': theme.editor.bg, 'editor.foreground': theme.editor.fg},
@@ -362,11 +380,11 @@ const TS_WORKER = `${MONACO_BASE}/language/typescript/tsWorker.js`
 const TS_FAMILY = ['typescript', 'tsx', 'javascript', 'jsx']
 
 /**
- * Loads both base themes, the grammars of `languages` and, for TypeScript or JavaScript, the TypeScript service, for
+ * Loads the base themes, the grammars of `languages` and, for TypeScript or JavaScript, the TypeScript service, for
  * offline use (sw.js keeps the rest of the libraries).
  */
 export async function preloadForOffline(monaco, languages) {
-    await Promise.all([baseTheme(true), baseTheme(false)])
+    await Promise.all([...new Set(THEMES.map((t) => t.base).filter(Boolean))].map(baseTheme))
     for (const id of new Set(languages)) await ensureLanguage(monaco, id).catch(() => {})
     if (languages.some((id) => TS_FAMILY.includes(id))) await fetch(TS_WORKER).catch(() => {})
 }
