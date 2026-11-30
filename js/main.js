@@ -178,10 +178,12 @@ let menuKeys = null
 
 /**
  * Shows the menu under `anchor`. `search`: a search field's placeholder (`query` fills it); `keys`: ↑↓ move, Enter
- * chooses, → opens a submenu, ← runs `onBack`, Escape closes.
+ * chooses, → opens a submenu, ← runs `onBack`, Escape closes. `again`: the menu shown, shown anew (what it waited for
+ * came), keeping the item the keys are on.
  */
-function openMenu(anchor, items, {align = 'left', search = null, query = '', keys = false, onBack = null} = {}) {
+function openMenu(anchor, items, {align = 'left', search = null, query = '', keys = false, onBack = null, again = false} = {}) {
     const menu = $('#menu')
+    const was = again && !menu.hidden ? menu.querySelector('.menu-item.kbd .menu-label')?.innerHTML : null
     const searchHtml = search
         ? `<label class="menu-search">${icons.search}<input placeholder="${esc(search)}" spellcheck="false" autocomplete="off"></label>` : ''
     menu.innerHTML = searchHtml + items.map(menuItemHtml).join('')
@@ -223,7 +225,7 @@ function openMenu(anchor, items, {align = 'left', search = null, query = '', key
             menu.tabIndex = -1
             menu.focus({preventScroll: true})
         }
-        if (!mobileQuery.matches) mark(shown()[0])
+        if (!mobileQuery.matches || was) mark(shown().find((b) => was && $('.menu-label', b).innerHTML === was) || shown()[0])
         menu.onpointermove = (e) => { const b = e.target.closest('.menu-item'); if (b && !b.disabled && !b.classList.contains('kbd')) mark(b) }
         menuKeys = (e) => {
             if (menu.hidden || $('#dialog').open) return
@@ -1443,7 +1445,7 @@ async function branchPopup(anchor) {
     const query = () => $('#menu .menu-search input')?.value || ''
     const recent = recents().map((r) => paramsToTarget(new URLSearchParams(r.key)))
         .filter((t) => t?.type === 'branch' && t.owner === w.owner && t.repo === w.repo && t.branch !== current).map((t) => t.branch)
-    const render = (list, error) => {
+    const render = (list, error, again = false) => {
         const known = list && new Set(list.items.map((b) => b.name))
         const sha = new Map(list?.items.map((b) => [b.name, b.sha]))
         const item = (name, {indent = false, label = name} = {}) => ({
@@ -1473,7 +1475,7 @@ async function branchPopup(anchor) {
             for (const [g, ns] of [...groups].filter(([g]) => g).sort(([a], [b]) => byName(a, b)))
                 items.push({html: `${icons.folder}${esc(g)}`}, ...ns.map((n) => item(n, {indent: true, label: n.slice(g.length + 1)})))
         }
-        openMenu(anchor, items, {search: 'Search branches', query: query(), keys: true})
+        openMenu(anchor, items, {search: 'Search branches', query: query(), keys: true, again})
     }
     const p = branchesOf(w)
     // a list read in the last minute shows at once
@@ -1482,9 +1484,9 @@ async function branchPopup(anchor) {
     if (list) return
     try {
         list = await p
-        if (id === state.branchPopupId && !$('#menu').hidden) render(list)
+        if (id === state.branchPopupId && !$('#menu').hidden) render(list, null, true)
     } catch (e) {
-        if (id === state.branchPopupId && !$('#menu').hidden) render(null, e)
+        if (id === state.branchPopupId && !$('#menu').hidden) render(null, e, true)
     }
 }
 
@@ -1506,7 +1508,7 @@ function branchMenu(anchor, name, sha) {
         {label: `${icons.left} All Branches`, keepOpen: true, action: back},
     ].filter(Boolean)
     openMenu(anchor, items(undefined), {keys: true, onBack: back})
-    const show = (pr) => { if (id === state.branchPopupId && !$('#menu').hidden) openMenu(anchor, items(pr), {keys: true, onBack: back}) }
+    const show = (pr) => { if (id === state.branchPopupId && !$('#menu').hidden) openMenu(anchor, items(pr), {keys: true, onBack: back, again: true}) }
     findPullRequest(w.owner, w.repo, name).then(show, () => show(null))
 }
 
