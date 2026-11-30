@@ -7,3 +7,5 @@ gutter has no such room: the lane between the line numbers and the text holds th
 
 Options: a `»` in place of the + / − sign on that one line (a decoration with `linesDecorationsClassName`, hiding the
 sign under it), or a glyph margin only while a step's marker shows.
+
+Where a side is being edited, the glyph margin is there already, for the arrows that apply a change (js/apply.js).

@@ -24,10 +24,11 @@ they are, and the build only copies them, with the libraries from `node_modules`
 
 | Path | What |
 | --- | --- |
-| `js/main.js` | the app: start page, toolbar, panels, settings, edits and commits, branches (the branch popup, New Branch, New File), local folders (their views, saving, Compare with Folder), offline UI |
+| `js/main.js` | the app: start page, toolbar, panels, settings, edits and commits, branches (the branch popup, New Branch, New File), local folders (their views, saving, Compare with Folder: both sides edited, the list's copy and delete), applying a difference (the arrows' and the keys' targets), offline UI |
 | `js/github.js` | GitHub API, snapshots and packs as a data source; the target URLs (`?folder=` too) |
 | `js/folder.js` | local folders as a data source: the File System Access API (read and write) or a webkitdirectory input (a read-only copy), the edits' saving, and two folders compared |
-| `js/sbs.js` | the side-by-side viewer (two editors, connectors in the gutter) |
+| `js/sbs.js` | the side-by-side viewer (two editors, connectors and the apply arrows in the gutter) |
+| `js/apply.js` | applying a difference to the other side, as IntelliJ's diff does: the edit of a change (replace, append, the lines selected), the changes a selection is in, the arrows of Monaco's diff editor (the unified and aligned views) |
 | `js/steps.js` | Next and Previous Difference: where a step goes on from, the caret, centring (the side-by-side and unified views share it) |
 | `js/editor.js` | Monaco and Shiki loading, themes, languages (and their comment syntax) |
 | `js/keymap.js` | the editors' keymaps: JetBrains (ported from an MIT-licensed VS Code extension, see its header) and VS Code |
@@ -41,7 +42,7 @@ they are, and the build only copies them, with the libraries from `node_modules`
 | `worker/`, `wrangler.jsonc` | the Cloudflare Worker that serves the site (static assets in `dist/`; the libraries skip it, with their headers in `dist/_headers`), its security headers (`worker/headers.js`) and Sign in with GitHub (`worker/auth.js`) |
 | `tools/site.mjs` | what the site serves: the app's files, the libraries copied from `node_modules`, the import map, and `sw.js` with its release |
 | `tools/` | also the build, the snapshot recorder, the pack maker, the theme generator |
-| `tests/` | Playwright tests; `tests/fixture/` is a recorded pull request (repalash/threepipe#193); local folders (`folder.spec.js`) are folders of the Origin Private File System, handed out by a stubbed `showDirectoryPicker` |
+| `tests/` | Playwright tests; `tests/fixture/` is a recorded pull request (repalash/threepipe#193); local folders (`folder.spec.js`) are folders of the Origin Private File System, handed out by a stubbed `showDirectoryPicker`; `apply.spec.js` is the arrows and keys in a pull request and a branch |
 | `docs/` | the README screenshots |
 | `.github/` | CI (tests, then deploy from `main`), Dependabot's weekly updates, and `vendor.yml`, which runs `npm run vendor` on Dependabot's pull requests |
 | `issues/open`, `issues/closed` | the backlog: one file per issue |

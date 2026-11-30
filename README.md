@@ -28,11 +28,13 @@ gets a message saying so.
   reactions to the description and the comments (counts only: GitHub's summary does not say who reacted).
 - **Markdown preview** for `.md` files, with the changed words highlighted and the two versions kept side by side (a file
   over 3000 lines opens as code, as its preview takes seconds on a phone: Preview shows it).
-- **Quick edits**: edit the PR's files in place and commit them to its branch, with Amend and Undo.
+- **Quick edits**: edit the PR's files in place and commit them to its branch, with Amend and Undo; the arrows on each
+  change revert it, or the lines selected in it, as in the IDE.
 - **Branches**: open a branch with all its files, edit them or add new ones, and commit; a branch popup on the title
   bar, as in the IDE, opens, compares and makes branches.
 - **Local folders**: open a folder of the device to edit its files, saved to it as you type, each edit against the file
-  as first read; or compare two folders, as IntelliJ's Compare Directories does.
+  as first read; or compare two folders, as IntelliJ's Compare Directories does, and merge them: edit either side, apply
+  a change (or some of its lines) from one side to the other, copy or delete files.
 - **Search Everywhere** (double Shift) for files, actions, settings, commits and pull requests.
 - **Go to Declaration** (⌘/Ctrl-click, ⌘B/Ctrl+B) in every language, and TypeScript's own declarations and hovers
   for TypeScript and JavaScript.
@@ -103,6 +105,17 @@ previous file at its last); on the last file it says *No more differences*. ⌃�
 Search Everywhere (⌘/Ctrl+Shift+A its actions, ⌘/Ctrl+P its files), ⌘/Ctrl with + − 0 sizes the editor font, and in a
 local folder ⌘S/Ctrl+S is Save All.
 
+Where a side of a diff can be edited (a pull request's or a branch's file in edit mode, a folder's file against its first
+read, either side of two folders compared), each change has an arrow on the divider (in the unified view, in the gutter)
+into that side, as in IntelliJ: it replaces that side's lines of the change with the other side's (*Revert* where the
+left side is the file before your edits, else *Accept*); with Ctrl (or ⌘) held, the arrow of a changed block turns into
+*Append*, which puts the other side's lines after this side's. The keys do the same for the change the caret is in, or
+the changes the selection touches: *Accept Left Side* (Revert) ⌃⌘→ on a Mac, Ctrl+Alt+R elsewhere, and *Accept Right
+Side* ⌃⌘←, Ctrl+Alt+A, in either keymap; with lines selected inside a change, only those apply, as IntelliJ applies part
+of a change (the left side's lines selected go in ahead of the right side's lines, and the lines selected on the side
+applied to go out). Search Everywhere has them, with Append Left Side and Append Right Side. An apply is an edit like
+any other: the editor's Undo (⌘Z, Ctrl+Z) takes it back.
+
 The editors follow IntelliJ's keymap: its macOS keys on a Mac, its Windows/Linux keys elsewhere (the settings, the gear
 in the title bar, switch to VS Code's keys). In the read-only sides the editing keys do nothing.
 
@@ -128,8 +141,9 @@ in the title bar, switch to VS Code's keys). In the read-only sides the editing 
 | Rename in File (all occurrences) | ⇧F6 | Shift+F6 |
 | Move Caret to Matching Brace | ⌃M | Ctrl+Shift+M |
 | Quick Documentation (TypeScript, JavaScript) | ⌃J, F1, or a pause on a name | Ctrl+Q, or a pause on a name |
+| Accept Left Side (Revert), Accept Right Side | ⌃⌘→, ⌃⌘← | Ctrl+Alt+R, Ctrl+Alt+A |
 
-With VS Code's keys, Go to Declaration is F12 or ⌘/Ctrl-click.
+With VS Code's keys, Go to Declaration is F12 or ⌘/Ctrl-click; the diff's Accept keys are IntelliJ's in both keymaps.
 
 Go to Declaration in TypeScript and JavaScript asks TypeScript's language service, fed with the file and the files it
 imports by relative paths (read from the repository at the same commit). Elsewhere, and when TypeScript finds nothing,
@@ -204,15 +218,29 @@ folder yet. Leaving the page with an edit not saved asks first.
 **Compare with Folder…** (from a folder), or **Compare Folders…** on the start page (one folder, then the other: the
 browser asks for each after a click), reads both folders whole, `.git` left out, with progress and Stop, and shows the
 files that differ in the compare view, the first folder on the left: added, removed, and changed (sizes compared first,
-then contents). Files the same in both are not listed; a note gives their count. The two are read-only there, as they
-are on the disk (the edits of a read-only copy, below, are not in it); Reload compares them again.
+then contents, a few files at a time). Each folder's edits count: a writable folder's are saved first, and a read-only
+copy's are compared as they are in the tab. Files the same in both are not listed; a note gives their count. Reload
+compares them again. A folder picked again, while it is open in this tab, is the same folder: its edits show in its own
+view and in a compare alike.
+
+The compare is a merge tool, as IntelliJ's two-sided diff and Compare Directories are: **both sides are edited**, each
+saved to its own folder as a folder's edits are (as typing pauses, when the file is left, when the page is hidden, Save
+All; the permission asked at the first save, a file changed on the disk not overwritten, with Overwrite), and the
+**arrows** and the keys (Keys, above) apply a change, or the lines selected in it, either way. The list's context menu
+(and Search Everywhere, for the file shown) **copies** a file to the right or to the left, over the file there or as a
+new one, its folders made too, or every file under a folder; a text file goes as an edit of that side, saved at once,
+which Rollback undoes, a binary one is written whole. A file only one side has can be **deleted** from it, after a
+question, at once on the disk, as IntelliJ's Delete is offered for such files only. A file made the same by a copy or a
+delete leaves the list, as IntelliJ hides equal files, and the note counts it; one made the same by edits stays until
+Reload. The **Changes** tab lists both folders' edited files, each under its folder, with Rollback, and Save All or
+Download.
 
 Which browsers:
 
 | Browser | A folder |
 | --- | --- |
 | Chrome and Edge on desktop, Chrome on Android | read and written in place (the File System Access API, `showDirectoryPicker`) |
-| Firefox, Safari, and every browser on iPhone and iPad | a read-only copy, read whole when opened (`<input type="file" webkitdirectory>`): edits stay in the tab, and **Download** saves the checked files (one as it is, several as a .zip); a pill and a note say so. A browser that picks files, not a folder, makes them a folder of their own |
+| Firefox, Safari, and every browser on iPhone and iPad | a read-only copy, read whole when opened (`<input type="file" webkitdirectory>`): edits stay in the tab, and **Download** saves the checked files (one as it is, several as a .zip, two compared each under its folder); a pill and a note say so. A file is not deleted from a copy, nor a binary one copied to it. A browser that picks files, not a folder, makes them a folder of their own |
 
 Nothing of a folder is stored: no folder handle (a list of recent folders would keep them, and is to be decided), no edit,
 no Viewed mark. A folder's link (`?folder=name`) therefore opens it only in the tab that opened it, where Back and
@@ -228,7 +256,8 @@ Edits are kept on the device until committed, per repository and branch: a pull 
 branch's (in the fork, for a pull request from one), and its view and the branch's view show and commit the same edits
 (a file the pull request does not change, or a new file, shows among its files too). An edited file has a dot in the
 tree and "edited here" over its diff. A file that is not valid UTF-8, or has both CRLF and LF line endings,
-opens read-only (its label says why), as an edit would change the rest of the file too.
+opens read-only (its label says why), as an edit would change the rest of the file too. In edit mode each change has an
+arrow that reverts it (Keys, above), and the keys revert the change at the caret, or only the lines selected in it.
 
 The **Shelf**, a tab next to Commit as in the IDE, keeps a branch's edits put aside, newest first: Shelve Changes in the Commit
 tab moves the checked edits there, under a name (the commit message, else "Changes of" the date), and when the pull
