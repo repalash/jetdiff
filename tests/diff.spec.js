@@ -51,7 +51,7 @@ test('a commit of over 100 files lists them all', async ({page}) => {
     anyContents(page.github, (ref) => ref === sha ? 'new\n' : 'old\n')
     await page.goto(`./?commit=repalash/threepipe/${sha}`)
     await ready(page)
-    await expect(page.locator('#tree .tr-file')).toHaveCount(250)
+    await expect(page.locator('#tree .tr-dir').first().locator('.tc')).toHaveText('250 files')
 })
 
 test('switching files while a diff is computed shows the differences of the file shown', async ({page}) => {

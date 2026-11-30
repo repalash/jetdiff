@@ -124,6 +124,8 @@ body.side-hidden .side, body.side-hidden .splitter { display: none; }
 
 .tree { flex: 1; overflow: auto; padding: 0 6px 12px; overscroll-behavior: contain; }
 .tree-msg { padding: 8px 12px; }
+.tree-rows { position: relative; }
+.tree-win { position: absolute; left: 0; right: 0; }
 .tr {
     display: flex; align-items: center; gap: 5px; height: var(--row); padding-left: calc(var(--d) * 16px + 2px); padding-right: 8px;
     border-radius: 5px; cursor: pointer; white-space: nowrap; user-select: none;

@@ -54,6 +54,9 @@ function flattenTree(root) {
 const ROOT_KEY = '|root'
 const dirKey = (d) => d.path + '|' + d.name
 
+// rows drawn above and below those in view: scrolling shows drawn rows while the next ones are drawn
+const OVERSCAN = 30
+
 const STATUS_LABEL = {added: 'Added', removed: 'Deleted', modified: 'Modified', renamed: 'Renamed', copied: 'Copied', changed: 'Changed'}
 
 export class FileTree {
@@ -81,7 +84,13 @@ export class FileTree {
         this.selectedDir = null // the folder row selected last (a project tree's New File goes there)
         this.viewed = new Set()
         this.files = new Map() // path -> file
-        this.rows = new Map() // path -> its row, for the files shown
+        this.rows = new Map() // path -> its row, for the files drawn
+        // only the rows in view are drawn (a compare of two big folders lists tens of thousands): `list` holds them all
+        this.list = []
+        this.at = new Map() // a file's path, or a folder's key, -> its index in `list`
+        this.span = null // the rows drawn: [first, end)
+        el.addEventListener('scroll', () => this._paint(), {passive: true})
+        new ResizeObserver(() => this._paint(true)).observe(el)
         const isDouble = doubleClicks()
         el.addEventListener('click', (e) => {
             const row = e.target.closest('.tr')
@@ -177,7 +186,7 @@ export class FileTree {
         this.selectedDir = path
         this._openTo(path, true)
         this.render()
-        this.el.querySelector(`.tr-dir.sel`)?.scrollIntoView({block: 'nearest'})
+        this._reveal(this.list.findIndex((r) => r.key && r.key !== ROOT_KEY && r.key.split('|')[0] === path))
     }
 
     /** Whether `path` is a folder of the tree (one not read yet too). */
@@ -195,6 +204,9 @@ export class FileTree {
         this.root = null
         this.order = []
         this.rows = new Map()
+        this.list = []
+        this.at = new Map()
+        this.span = null
     }
 
     setEdited(paths) {
@@ -233,7 +245,7 @@ export class FileTree {
         // a folder opened for it: its rows are new
         if (opened) this.render()
         else this._update(new Set([before]), new Set([path]))
-        this.rows?.get(path)?.scrollIntoView({block: 'nearest'})
+        this._reveal(this.at.get(path))
     }
 
     /** Draws again the rows of the files in one of the two sets and not the other (a selection, a mark). */
@@ -276,31 +288,67 @@ export class FileTree {
                 </div>`
     }
 
-    /** Draws the whole tree: for new files or folders opened or closed (a selection or a mark changes its rows only). */
+    /** Lists the tree's rows again: for new files or folders opened or closed (a selection or a mark changes its rows only). */
     render() {
         if (!this.root) return
-        const rows = []
-        // a project tree's folders show no count: one not read yet has none
-        const dirRow = (label, key, depth, count, open) =>
-            `<div class="tr tr-dir${this.project && key.split('|')[0] === this.selectedDir && key !== ROOT_KEY ? ' sel' : ''}" data-dir="${esc(key)}" style="--d:${depth}">
-                <span class="tw">${open ? icons.chevronDown : icons.chevronRight}</span>
-                <span class="fi fi-glyph fi-folder">${icons.folder}</span>
-                ${label ? `<span class="tn">${esc(label)}</span>` : ''}${this.project ? '' : `<span class="tc">${plural(count, 'file')}</span>`}
-            </div>`
+        const list = []
         const walk = (node, depth) => {
             for (const d of node.children) {
                 const key = dirKey(d)
                 const open = this._isOpen(key)
-                rows.push(dirRow(d.name, key, depth, d.count, open))
-                if (open && this.loading.has(d.path)) rows.push(`<div class="tr tr-wait dim" style="--d:${depth + 1}"><span class="tw"></span>Loading…</div>`)
+                list.push({key, label: d.name, depth, count: d.count, open})
+                if (open && this.loading.has(d.path)) list.push({wait: true, depth: depth + 1})
                 if (open) walk(d, depth + 1)
             }
-            for (const f of node.files) rows.push(this._fileRow(f, depth))
+            for (const f of node.files) list.push({f, depth})
         }
         const rootOpen = this._isOpen(ROOT_KEY)
-        rows.push(dirRow(this.label, ROOT_KEY, 0, this.root.count, rootOpen))
+        list.push({key: ROOT_KEY, label: this.label, depth: 0, count: this.root.count, open: rootOpen})
         if (rootOpen) walk(this.root, 1)
-        this.el.innerHTML = rows.join('')
-        this.rows = new Map([...this.el.querySelectorAll('.tr-file')].map((r) => [r.dataset.file, r]))
+        this.list = list
+        this.at = new Map(list.map((r, i) => [r.f ? r.f.path : r.key, i]))
+        if (!this.win?.isConnected) {
+            this.el.innerHTML = '<div class="tree-rows"><div class="tree-win"></div></div>'
+            this.sizer = this.el.firstElementChild
+            this.win = this.sizer.firstElementChild
+        }
+        this._paint(true)
+    }
+
+    /** Draws the rows in view (`force`: even when they are those drawn already). */
+    _paint(force = false) {
+        if (!this.root || !this.win?.isConnected) return
+        this.rowH = parseFloat(getComputedStyle(this.el).getPropertyValue('--row')) || 24
+        const h = this.rowH, n = this.list.length
+        // a tree not shown yet (a closed drawer, another tab) draws a window's height of rows: the observer draws it again
+        const view = this.el.clientHeight || innerHeight, top = this.el.scrollTop
+        const first = Math.max(0, Math.floor(top / h) - OVERSCAN), end = Math.min(n, Math.ceil((top + view) / h) + OVERSCAN)
+        if (!force && this.span?.[0] === first && this.span[1] === end) return
+        this.span = [first, end]
+        this.sizer.style.height = `${n * h}px`
+        this.win.style.top = `${first * h}px`
+        this.win.innerHTML = this.list.slice(first, end).map((r) => this._rowHtml(r)).join('')
+        this.rows = new Map([...this.win.querySelectorAll('.tr-file')].map((r) => [r.dataset.file, r]))
+    }
+
+    /** Scrolls the row at index `i` into view, at the nearest edge. */
+    _reveal(i) {
+        if (i == null || i < 0) return
+        const h = this.rowH || 24, top = i * h, el = this.el
+        if (top < el.scrollTop) el.scrollTop = top
+        else if (top + h > el.scrollTop + el.clientHeight) el.scrollTop = top + h - el.clientHeight
+        this._paint()
+    }
+
+    _rowHtml(r) {
+        if (r.f) return this._fileRow(r.f, r.depth)
+        if (r.wait) return `<div class="tr tr-wait dim" style="--d:${r.depth}"><span class="tw"></span>Loading…</div>`
+        // a project tree's folders show no count: one not read yet has none
+        const {key, label, depth, count, open} = r
+        return `<div class="tr tr-dir${this.project && key.split('|')[0] === this.selectedDir && key !== ROOT_KEY ? ' sel' : ''}" data-dir="${esc(key)}" style="--d:${depth}">
+                <span class="tw">${open ? icons.chevronDown : icons.chevronRight}</span>
+                <span class="fi fi-glyph fi-folder">${icons.folder}</span>
+                ${label ? `<span class="tn">${esc(label)}</span>` : ''}${this.project ? '' : `<span class="tc">${plural(count, 'file')}</span>`}
+            </div>`
     }
 }

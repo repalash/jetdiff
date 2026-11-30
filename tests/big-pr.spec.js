@@ -233,7 +233,8 @@ test('a step to the next file or a Viewed mark updates the rows it changes, not 
     const pr = fakePr(page.github, ++number, manyFiles(3000))
     await page.goto(pr.url)
     await ready(page)
-    await expect(page.locator('#tree .tr-file')).toHaveCount(3000)
+    // the rows in view are drawn: the root's count says all are listed
+    await expect(page.locator('#tree .tr-dir').first().locator('.tc')).toHaveText('3000 files')
     const first = await page.locator('#tree .tr-file.sel').getAttribute('data-file')
     const removed = await treeNodesRemoved(page, async () => {
         await page.locator('#btn-next-file').click()
