@@ -17,7 +17,7 @@ gets a message saying so.
 
 - **Side-by-side diff** of whole files, with connectors between matching changes, synced scrolling, word-level
   highlighting and line numbers of both sides in the gutter. A unified view is one click away (and the default on a
-  phone).
+  phone). **Collapse Unchanged Fragments** folds the lines between the changes away, as in the IDE.
 - **Labels** for what a diff cannot show: a change of whitespace only, of the line endings (CRLF → LF) or of the
   byte-order mark, and Markdown changes the preview does not show (link targets, image sources, HTML attributes,
   reference definitions); files with edits made here and not pushed are labelled too.
@@ -107,6 +107,13 @@ previous file at its last); on the last file it says *No more differences*. ⌃�
 (Alt+Shift+→ and Alt+Shift+←, or Alt+→ and Alt+←, elsewhere, as in IntelliJ), V marks a file viewed, double Shift opens
 Search Everywhere (⌘/Ctrl+Shift+A its actions, ⌘/Ctrl+P its files), ⌘/Ctrl with + − 0 sizes the editor font, and in a
 local folder ⌘S/Ctrl+S is Save All.
+
+**Collapse Unchanged Fragments** (the button over the diff, also in the diff's gear menu and Search Everywhere) folds the
+unchanged lines between changes, as IntelliJ's diff does: 4 lines stay around each change, and each fold shows as one
+line with a wave across it, in both editors at the same place and joined over the divider (the unified view shows
+Monaco's own bars of hidden lines instead). A click on a fold shows 4 more lines of context around it, a second click 8
+more, a third all of it; the caret moved into a fold (Go to Line, Find, Go to Declaration) opens it. Editing, the folds
+move with their lines, those opened staying open, and the lines around the caret are not folded away.
 
 Where a side of a diff can be edited (a pull request's or a branch's file in edit mode, a folder's file against its first
 read, either side of two folders compared), each change has an arrow into that side, as in IntelliJ: » beside the left
