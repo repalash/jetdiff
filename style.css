@@ -782,3 +782,10 @@ button.branch:hover, button.branch.open { background: var(--bg-hover); }
 @media (max-width: 760px) {
     button.branch { max-width: 38vw; padding: 4px; }
 }
+.menu-item.kbd { background: var(--popup-sel); }
+.menu-item.menu-in { padding-left: 18px; }
+.menu-arrow { color: var(--fg-dim); align-self: center; }
+.menu-arrow .ic { width: 12px; height: 12px; }
+.menu-star { color: var(--accent); }
+.menu-star .ic, .menu-html .ic { display: inline-block; vertical-align: -2px; width: 13px; height: 13px; margin-right: 4px; }
+.menu:focus { outline: none; }

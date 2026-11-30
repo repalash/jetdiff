@@ -1,5 +1,6 @@
 import {
-    accountIdentity, answerSnapshot, authConfig, branchHead, commitFiles, compareDots, getFileContent, getGitCommit, getPullHead, getTimeline, getTreeFiles, getViewer, moveBranch, getToken, signedIn, signIn, signOut, takeSignInToken, getViewedStates, GitHubError, loadChangeSet, resolveBranchSpec,
+    accountIdentity, answerSnapshot, authConfig, branchHead, commitFiles, compareDots, createBranch, findPullRequest, getFileContent, getGitCommit, getPullHead, getRepo, getTimeline, getTreeFiles, getViewer, isBranchName,
+    listBranches, moveBranch, getToken, signedIn, signIn, signOut, takeSignInToken, getViewedStates, GitHubError, loadChangeSet, resolveBranchSpec,
     httpsUrl, otherSite, PACK_ANSWER, paramsToTarget, RATE_LIMITED, parseTarget, listPullRequests, searchCode, searchMyPullRequests, setFileViewed, setSnapshot, setToken, snapshotInfo, snapshotName, snapshotRepos,
     snapshotToAsk, targetParamsError, targetToParams, TIMELINE_MAX,
 } from './github.js'
@@ -150,33 +151,86 @@ function toast(message, kind = 'info', ms = 4000, action = null) {
     setTimeout(() => el.remove(), ms + 400)
 }
 
+/**
+ * A menu's item: '-', {html} (a heading), or {label (HTML), action, checked?, disabled?, hint?, keepOpen?, match?: more text
+ * a search finds it by, sub?: it opens a submenu (→), indent?: it is in the group of the heading above}.
+ */
 function menuItemHtml(it, i) {
     if (it === '-') return '<div class="menu-sep"></div>'
     if (it.html) return `<div class="menu-html">${it.html}</div>`
-    return `<button class="menu-item${it.checked ? ' checked' : ''}" data-i="${i}" ${it.disabled ? 'disabled' : ''}>
+    return `<button class="menu-item${it.checked ? ' checked' : ''}${it.sub ? ' has-sub' : ''}${it.indent ? ' menu-in' : ''}" data-i="${i}"${it.match ? ` data-match="${esc(it.match.toLowerCase())}"` : ''} ${it.disabled ? 'disabled' : ''}>
                 <span class="menu-check">${it.checked ? icons.check : ''}</span>
-                <span class="menu-label">${it.label}</span>${it.hint ? `<span class="menu-hint">${esc(it.hint)}</span>` : ''}</button>`
+                <span class="menu-label">${it.label}</span>${it.hint ? `<span class="menu-hint">${esc(it.hint)}</span>` : ''}${it.sub ? `<span class="menu-arrow">${icons.chevronRight}</span>` : ''}</button>`
 }
 
-function openMenu(anchor, items, {align = 'left', search = null} = {}) {
+// the keys of the menu shown, when it takes them (openMenu's `keys`)
+let menuKeys = null
+
+/**
+ * Shows the menu under `anchor`. `search`: a search field's placeholder (`query` fills it); `keys`: ↑↓ move, Enter
+ * chooses, → opens a submenu, ← runs `onBack`, Escape closes.
+ */
+function openMenu(anchor, items, {align = 'left', search = null, query = '', keys = false, onBack = null} = {}) {
     const menu = $('#menu')
     const searchHtml = search
         ? `<label class="menu-search">${icons.search}<input placeholder="${esc(search)}" spellcheck="false" autocomplete="off"></label>` : ''
     menu.innerHTML = searchHtml + items.map(menuItemHtml).join('')
     menu.hidden = false
+    if (menuKeys) document.removeEventListener('keydown', menuKeys, true)
+    menuKeys = null
     const r = anchor.getBoundingClientRect()
     const mw = Math.min(menu.offsetWidth, window.innerWidth - 16)
     const x = align === 'right' ? r.right - mw : r.left
     menu.style.left = Math.max(8, Math.min(x, window.innerWidth - mw - 8)) + 'px'
     menu.style.top = Math.min(r.bottom + 4, window.innerHeight - 60) + 'px'
     menu.style.maxHeight = (window.innerHeight - r.bottom - 16) + 'px'
+    const shown = () => [...menu.querySelectorAll('.menu-item')].filter((b) => !b.hidden && !b.disabled)
+    const mark = (b) => {
+        for (const x of menu.querySelectorAll('.menu-item.kbd')) x.classList.remove('kbd')
+        b?.classList.add('kbd')
+        b?.scrollIntoView({block: 'nearest'})
+    }
     const input = $('.menu-search input', menu)
     if (input) {
+        input.value = query
         input.oninput = () => {
             const q = input.value.trim().toLowerCase()
-            for (const b of menu.querySelectorAll('.menu-item')) b.hidden = !!q && !b.textContent.toLowerCase().includes(q)
+            for (const b of menu.querySelectorAll('.menu-item')) b.hidden = !!q && !`${b.dataset.match || ''} ${b.textContent.toLowerCase()}`.includes(q)
+            // a heading, or a separator, with none of its items left goes too
+            for (const h of menu.querySelectorAll('.menu-html, .menu-sep')) {
+                let any = false
+                for (let el = h.nextElementSibling; el && !el.matches('.menu-html, .menu-sep'); el = el.nextElementSibling) any ||= el.matches('.menu-item') && !el.hidden
+                h.hidden = !!q && !any
+            }
+            if (keys) mark(shown()[0])
         }
+        if (query) input.oninput()
         if (!mobileQuery.matches) input.focus()
+    }
+    if (keys) {
+        if (!input) {
+            // the keys go to the menu, not to an editor that had the focus
+            menu.tabIndex = -1
+            menu.focus({preventScroll: true})
+        }
+        if (!mobileQuery.matches) mark(shown()[0])
+        menu.onpointermove = (e) => { const b = e.target.closest('.menu-item'); if (b && !b.disabled && !b.classList.contains('kbd')) mark(b) }
+        menuKeys = (e) => {
+            if (menu.hidden || $('#dialog').open) return
+            const list = shown(), cur = list.indexOf(menu.querySelector('.menu-item.kbd'))
+            const atStart = !input || (input.selectionStart === 0 && input.selectionEnd === 0)
+            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                const down = e.key === 'ArrowDown'
+                if (list.length) mark(list[cur < 0 ? (down ? 0 : list.length - 1) : (cur + (down ? 1 : -1) + list.length) % list.length])
+            } else if (e.key === 'Enter') (list[cur] || list[0])?.click()
+            else if (e.key === 'ArrowRight' && list[cur]?.classList.contains('has-sub')) list[cur].click()
+            else if (e.key === 'ArrowLeft' && onBack && atStart) onBack()
+            else if (e.key === 'Escape') closeMenu()
+            else return
+            e.preventDefault()
+            e.stopPropagation()
+        }
+        document.addEventListener('keydown', menuKeys, true)
     }
     menu.onclick = (e) => {
         const b = e.target.closest('.menu-item')
@@ -195,6 +249,8 @@ function openMenu(anchor, items, {align = 'left', search = null} = {}) {
 
 function closeMenu() {
     $('#menu').hidden = true
+    if (menuKeys) document.removeEventListener('keydown', menuKeys, true)
+    menuKeys = null
 }
 
 function openDialog(html, {focus, cancel}) {
@@ -1006,6 +1062,7 @@ function buildShell() {
         onContext: (e, at) => treeMenu(e, at),
     })
     $('#btn-new-file').onclick = () => newFileDialog()
+    $('#branch').onclick = (e) => branchPopup(e.currentTarget)
     $('#pr-commits').onclick = (e) => commitMenu(e.currentTarget)
     $('#notes').onclick = (e) => {
         const x = e.target.closest('.note-x')
@@ -1268,6 +1325,151 @@ function projectMenu(anchor) {
         '-',
         {label: 'Start Page', action: () => go('./')},
     ])
+}
+
+// The branch popup, as the IDE's VCS branch popup: the current branch's actions, the branches opened here before, and every
+// branch of the repository (grouped by the part before a /), each with its own submenu.
+
+/** The branches read last: {key, at, promise, value once read}, read again after a minute, or after New Branch. */
+let branchList = null
+
+function branchesOf(w) {
+    const key = whereName(w)
+    if (!branchList || branchList.key !== key || Date.now() - branchList.at > 60000) {
+        const promise = Promise.all([listBranches(w.owner, w.repo), getRepo(w.owner, w.repo)])
+            .then(([{items, more}, info]) => ({items, more, def: info.default_branch}))
+        const entry = branchList = {key, at: Date.now(), promise}
+        promise.then((v) => { entry.value = v }, () => { if (branchList === entry) branchList = null })
+    }
+    return branchList.promise
+}
+
+const byName = (a, b) => a.localeCompare(b, undefined, {sensitivity: 'base', numeric: true})
+
+async function branchPopup(anchor) {
+    const w = state.where
+    if (!w) return
+    const id = state.branchPopupId = (state.branchPopupId || 0) + 1
+    const current = w.branch
+    const query = () => $('#menu .menu-search input')?.value || ''
+    const recent = recents().map((r) => paramsToTarget(new URLSearchParams(r.key)))
+        .filter((t) => t?.type === 'branch' && t.owner === w.owner && t.repo === w.repo && t.branch !== current).map((t) => t.branch)
+    const render = (list, error) => {
+        const known = list && new Set(list.items.map((b) => b.name))
+        const sha = new Map(list?.items.map((b) => [b.name, b.sha]))
+        const item = (name, {indent = false, label = name} = {}) => ({
+            label: `${list?.def === name ? `<span class="menu-star" title="The default branch">${icons.star}</span>` : ''}${esc(label)}`,
+            match: name, checked: name === current, hint: name === current ? 'current' : '', sub: true, indent, keepOpen: true,
+            action: () => branchMenu(anchor, name, sha.get(name) ?? (name === current ? shelfHead() : null)),
+        })
+        const items = [
+            {label: `${icons.branch} New Branch…<div class="menu-sub">from ${esc(current)}</div>`, action: () => newBranchDialog(current, shelfHead())},
+            state.editKey && !editBlocked() && {label: `${icons.commit} Commit…`, hint: state.edits.size ? plural(state.edits.size, 'file') : '', action: openCommitPanel},
+        ].filter(Boolean)
+        const rec = recent.filter((n) => !known || known.has(n)).slice(0, 5)
+        if (rec.length) items.push('-', {html: 'Recent'}, ...rec.map((n) => item(n)))
+        items.push('-', {html: `Branches${list?.more ? ` <span class="dim">(the first ${list.items.length}: search to find others by name)</span>` : ''}`})
+        if (error) items.push({label: `Could not list the branches: ${esc(errorText(error))}`, disabled: true})
+        else if (!list) items.push({label: 'Loading…', disabled: true})
+        else {
+            // the default branch first, then the names with no group, then each group
+            const names = list.items.map((b) => b.name).sort((a, b) => (b === list.def) - (a === list.def) || byName(a, b))
+            const groups = new Map()
+            for (const n of names) {
+                const g = n !== list.def && n.includes('/') ? n.slice(0, n.indexOf('/')) : ''
+                if (!groups.has(g)) groups.set(g, [])
+                groups.get(g).push(n)
+            }
+            items.push(...(groups.get('') || []).map((n) => item(n)))
+            for (const [g, ns] of [...groups].filter(([g]) => g).sort(([a], [b]) => byName(a, b)))
+                items.push({html: `${icons.folder}${esc(g)}`}, ...ns.map((n) => item(n, {indent: true, label: n.slice(g.length + 1)})))
+        }
+        openMenu(anchor, items, {search: 'Search branches', query: query(), keys: true})
+    }
+    const p = branchesOf(w)
+    // a list read in the last minute shows at once
+    let list = branchList?.value || null
+    render(list)
+    if (list) return
+    try {
+        list = await p
+        if (id === state.branchPopupId && !$('#menu').hidden) render(list)
+    } catch (e) {
+        if (id === state.branchPopupId && !$('#menu').hidden) render(null, e)
+    }
+}
+
+/** The submenu of a branch in the popup: Open, Compare with Current, Open Its Pull Request, New Branch from Here. */
+function branchMenu(anchor, name, sha) {
+    const w = state.where, current = w.branch
+    const id = state.branchPopupId = (state.branchPopupId || 0) + 1
+    const back = () => branchPopup(anchor)
+    const items = (pr) => [
+        {html: `${icons.branch}${esc(name)}`},
+        {label: 'Open', hint: 'all its files', action: () => navigate({type: 'branch', owner: w.owner, repo: w.repo, branch: name})},
+        {label: `Compare with Current${name === current ? '' : `<div class="menu-sub">${esc(name)}...${esc(current)}</div>`}`, disabled: name === current,
+            action: () => navigate({type: 'compare', owner: w.owner, repo: w.repo, base: name, head: current})},
+        pr === undefined ? {label: 'Looking for its pull request…', disabled: true}
+            : pr && {label: `Open Its Pull Request <span class="dim">#${esc(pr.number)}${pr.state === 'open' ? '' : ` · ${esc(pr.state)}`}</span>`,
+                action: () => navigate({type: 'pr', owner: pr.owner, repo: pr.repo, number: pr.number})},
+        {label: 'New Branch from Here…', disabled: !sha, action: () => newBranchDialog(name, sha)},
+        '-',
+        {label: `${icons.left} All Branches`, keepOpen: true, action: back},
+    ].filter(Boolean)
+    openMenu(anchor, items(undefined), {keys: true, onBack: back})
+    const show = (pr) => { if (id === state.branchPopupId && !$('#menu').hidden) openMenu(anchor, items(pr), {keys: true, onBack: back}) }
+    findPullRequest(w.owner, w.repo, name).then(show, () => show(null))
+}
+
+/** New Branch: a branch made at `sha` (the head of `from`) in the repository shown, then opened. */
+function newBranchDialog(from, sha) {
+    const w = state.where
+    if (!w || !sha) return
+    // as the IDE's checkout does, the edits not committed go to the branch made from where they were made
+    const take = from === w.branch && state.editKey && sha === state.editHead && state.edits.size
+    const dlg = openDialog(`
+        <form class="dlg" method="dialog">
+            <h2>New Branch</h2>
+            <p class="dim">From <b>${esc(from)}</b> at <code>${esc(short(sha))}</code> in ${esc(whereName(w))}. It opens once made.</p>
+            <input id="nb-name" placeholder="feature/name" aria-label="Branch name" autocomplete="off" spellcheck="false">
+            ${take ? `<label class="cmt-amend"><input type="checkbox" id="nb-take" checked><span>Take my edits to it (${plural(state.edits.size, 'file')})</span></label>` : ''}
+            <div class="dlg-err" id="nb-err" hidden></div>
+            <div class="dlg-actions"><span class="spacer"></span>
+                <button type="button" id="nb-cancel" class="btn btn-ghost">Cancel</button>
+                <button type="submit" class="btn btn-primary" id="nb-go">Create</button></div>
+        </form>`, {focus: '#nb-name', cancel: '#nb-cancel'})
+    const err = (m) => showError($('#nb-err', dlg), m)
+    $('form', dlg).onsubmit = async (e) => {
+        e.preventDefault()
+        const name = $('#nb-name', dlg).value.trim()
+        if (!isBranchName(name)) return err(name ? `${name} is not a name git takes for a branch: no spaces, ~ ^ : ? * [ \\ or .., no empty part, and no / or . at its start or end` : 'Type a name for the branch')
+        const list = branchList?.key === whereName(w) && await branchList.promise.catch(() => null)
+        if (list?.items.some((b) => b.name === name)) return err(`${whereName(w)} has a branch ${name} already`)
+        if (!getToken()) return err('Making a branch needs a GitHub token with Contents: write (the gear in the title bar)')
+        $('#nb-go', dlg).disabled = true
+        try {
+            await createBranch({owner: w.owner, repo: w.repo, name, sha})
+        } catch (e) {
+            $('#nb-go', dlg).disabled = false
+            return err(errorText(e) + (e.status === 403 || e.status === 404 ? `. The token needs Contents: write on ${whereName(w)}.` : ''))
+        }
+        branchList = null
+        if (take && $('#nb-take', dlg).checked) takeEdits({...w, branch: name}, sha)
+        dlg.close()
+        toast(`Made ${name} from ${from}`)
+        navigate({type: 'branch', owner: w.owner, repo: w.repo, branch: name})
+    }
+}
+
+/** Moves the edits shown (made on `head`) to the branch `to`, made at `head`. */
+function takeEdits(to, head) {
+    flushEdits()
+    const files = Object.fromEntries(state.edits), added = [...state.added]
+    if (!writeStoredEdits(editKeyOf(to), (e) => ({...e, head, files, added}))) return
+    state.edits = new Map()
+    state.added = new Set()
+    renderEdits()
+    flushEdits()
 }
 
 function openPrDialog() {
@@ -4094,7 +4296,7 @@ function setLoading(on) {
 }
 
 function onKey(e) {
-    if ($('#dialog').open || state.palette?.isOpen || choosing()) return
+    if ($('#dialog').open || state.palette?.isOpen || choosing() || menuKeys) return
     const k = e.key.toLowerCase()
     const mod = e.metaKey || e.ctrlKey
     // Find Action (Ctrl/⌘+Shift+A), Go to File (Ctrl/⌘+P, Ctrl/⌘+Shift+O), Search Everywhere (Ctrl/⌘+K)
@@ -4155,6 +4357,8 @@ function actionItems() {
         A('Download for Offline…', () => offlineDialog(), {ic: icons.download}),
         state.cs?.pr && A('View Timeline', () => openTimeline(), {ic: icons.comment}),
         state.edits.size && A('Commit…', () => openCommitPanel(), {ic: icons.commit}),
+        state.where && A('Branches…', () => branchPopup($('#branch')), {ic: icons.branch, sub: state.where.branch}),
+        state.where && A('New Branch…', () => newBranchDialog(state.where.branch, shelfHead()), {ic: icons.branch, sub: `from ${state.where.branch}`}),
         isBranch(state.cs) && canEditPr() && A('New File…', () => newFileDialog(), {ic: icons.newFile, sub: 'in the folder selected'}),
         state.ready && checkedEdits().length && A('Shelve Changes…', shelveDialog, {ic: icons.shelf, sub: 'the edits checked in the Commit tab'}),
         shelfKey() && A('Shelf', openShelf, {ic: icons.shelf, sub: 'edits put aside'}),
