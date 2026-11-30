@@ -31,7 +31,7 @@ const dividerPixel = (page, x, y) => page.evaluate(([x, y]) => {
     return [...cv.getContext('2d').getImageData(Math.round((x - r.left) * k), Math.round((y - r.top) * k), 1, 1).data.slice(0, 3)]
 }, [x, y])
 
-test('the unchanged lines fold in both editors at the same places, 4 lines around each change; the setting', async ({page}) => {
+test('the unchanged lines fold in both editors at the same places, 4 lines around each change; the toolbar\'s toggle', async ({page}) => {
     await open(page)
     // as IntelliJ: before the first change, between the two, and after the last
     await expect(zones(page, 'left')).toHaveCount(3)
@@ -45,16 +45,19 @@ test('the unchanged lines fold in both editors at the same places, 4 lines aroun
         expect(a.height).toBe(20)
     }
     expect(await lineY(page, 'left', 'line 90')).toBe(await lineY(page, 'right', 'changed 90'))
-    // the settings menu has it on in this view too; off, it shows all the lines, and on again folds them
-    const item = page.locator('.menu-item', {hasText: 'Collapse Unchanged Fragments'})
+    // the toolbar's toggle is on, and the settings menu has it on in this view too
+    await expect(page.locator('#btn-collapse-unchanged')).toHaveClass(/\bon\b/)
     await page.locator('#btn-settings').click()
+    const item = page.locator('.menu-item', {hasText: 'Collapse Unchanged Fragments'})
     await expect(item).toBeEnabled()
     await expect(item).toHaveClass(/checked/)
-    await item.click()
+    await page.keyboard.press('Escape')
+    // the toggle shows all the lines, and folds them again
+    await page.locator('#btn-collapse-unchanged').click()
     await expect(zones(page, 'left')).toHaveCount(0)
+    await expect(page.locator('#btn-collapse-unchanged')).not.toHaveClass(/\bon\b/)
     expect(await page.evaluate(() => JSON.parse(localStorage.getItem('jd.collapseUnchanged')))).toBe(false)
-    await page.locator('#btn-settings').click()
-    await item.click()
+    await page.locator('#btn-collapse-unchanged').click()
     await expect(zones(page, 'right')).toHaveCount(3)
 })
 

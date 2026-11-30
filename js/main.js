@@ -139,6 +139,7 @@ const SETTING_EFFECTS = {
     collapseUnchanged: () => {
         applyMonacoOptions()
         state.sbs?.setOptions({collapse: settings.collapseUnchanged})
+        renderViewButtons()
     },
     wordWrap: () => applyMonacoOptions(),
 }
@@ -1157,6 +1158,7 @@ function buildShell() {
                         <button class="tb-btn" id="btn-sbs" title="Side-by-side viewer">${icons.sideBySide}</button>
                         <button class="tb-btn" id="btn-unified" title="Unified viewer">${icons.unified}</button>
                     </div>
+                    <button class="tb-btn hide-mobile" id="btn-collapse-unchanged" title="Collapse Unchanged Fragments">${icons.collapse}</button>
                     <button class="tb-btn" id="btn-settings" title="Diff settings">${icons.gear}</button>
                 </div>
                 <div class="viewer" id="viewer" data-hl="${settings.highlight}">
@@ -1250,6 +1252,7 @@ function buildShell() {
     $('#btn-sbs').onclick = () => setView('sbs')
     $('#btn-unified').onclick = () => setView('unified')
     $('#btn-settings').onclick = (e) => settingsMenu(e.currentTarget)
+    $('#btn-collapse-unchanged').onclick = () => changeSetting('collapseUnchanged')
     $('#btn-open-file').onclick = (e) => openMenu(e.currentTarget, openOnGitHubItems())
     $('#btn-app').onclick = (e) => appMenu(e.currentTarget)
     $('#offline-pill').onclick = () => offlineDialog()
@@ -4758,7 +4761,8 @@ function monacoOptions() {
         renderSideBySide: viewMode() === 'sbs',
         renderOverviewRuler: !mobileQuery.matches,
         ignoreTrimWhitespace: settings.ignore !== 'none',
-        hideUnchangedRegions: {enabled: settings.collapseUnchanged, contextLineCount: 3, minimumLineCount: 3, revealLineCount: 20},
+        // IntelliJ's context (TextDiffSettings' CONTEXT_RANGE) and fewest lines folded, as the side-by-side viewer has them (folding.js)
+        hideUnchangedRegions: {enabled: settings.collapseUnchanged, contextLineCount: 4, minimumLineCount: 2, revealLineCount: 20},
         wordWrap: settings.wordWrap ? 'on' : 'off',
         diffWordWrap: settings.wordWrap ? 'on' : 'off',
         fontSize: fontSize(),
@@ -5119,6 +5123,10 @@ function setView(mode) {
 function renderViewButtons() {
     $('#btn-sbs').classList.toggle('on', viewMode() === 'sbs')
     $('#btn-unified').classList.toggle('on', viewMode() === 'unified')
+    // IntelliJ's toggle over the diff, on the code views
+    const fold = $('#btn-collapse-unchanged')
+    fold.classList.toggle('on', settings.collapseUnchanged)
+    fold.hidden = state.view !== 'sbs' && state.view !== 'unified'
 }
 
 function applyView() {

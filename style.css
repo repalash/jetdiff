@@ -238,7 +238,7 @@ button.tag-note:hover { color: var(--fg-strong); }
 .file-gh { display: flex; color: var(--icon-dim); }
 .file-gh:hover { color: var(--fg-strong); }
 .file-ed { flex: 1; min-height: 0; border-top: 1px solid var(--border); }
-.toolbar.outside .viewed-toggle, .toolbar.outside #btn-edit, .toolbar.outside #seg-md { display: none; }
+.toolbar.outside .viewed-toggle, .toolbar.outside #btn-edit, .toolbar.outside #seg-md, .toolbar.outside #btn-collapse-unchanged { display: none; }
 
 /* ⌘/Ctrl-hover: the name that Go to Declaration would take, as a link */
 .monaco-editor .jd-goto { text-decoration: underline; cursor: pointer; }
