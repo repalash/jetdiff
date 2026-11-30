@@ -40,7 +40,8 @@ gets a message saying so.
   for TypeScript and JavaScript.
 - **JetBrains keys** in the editors (or VS Code's), and comments in each language's own style.
 - **Offline**: an installable app; download a repository's open pull requests and read them with no network.
-- **Themes**: the Material Theme UI variants (Darker, Oceanic, Palenight, Lighter and more).
+- **Themes**: IntelliJ's own Dark (the default), Light and High Contrast, VS Code's Dark Modern and Light Modern, and
+  the Material Theme UI variants (Darker, Oceanic, Palenight, Lighter and more), each with its own diff colors.
 
 ## Screenshots
 
@@ -323,10 +324,17 @@ release in (or with *Update on reload* in the browser's developer tools). After 
 map's hash into the Content Security Policy (`worker/headers.js`); the build (and so `npm start`) refuses to run until
 they match `node_modules`. Dependabot proposes updates weekly, of releases at least a week old
 (`.github/dependabot.yml`), and `.github/workflows/vendor.yml` runs `npm run vendor` on its pull requests.
-`js/themes.js` is generated from [Material Theme UI Lite](https://github.com/AtomMaterialUI/material-theme-ui-lite):
+The themes are generated, not edited by hand. `js/ide-themes.js` holds IntelliJ's and VS Code's, read by
+`npm run ide-themes` from their sources at the versions pinned in `tools/ide-themes.mjs` (IntelliJ IDEA's
+[intellij-community](https://github.com/JetBrains/intellij-community), [VS Code](https://github.com/microsoft/vscode)):
+IntelliJ's UI themes give the page's colors, the editor color schemes they name the code's and the diff's, with the
+code's attributes turned into TextMate rules for Shiki as IntelliJ's own TextMate support maps them; VS Code's themes
+are TextMate themes already, with VS Code's default colors (its diff editor's among them) for what they leave out.
+`js/themes.js` holds the Material variants, from [Material Theme UI Lite](https://github.com/AtomMaterialUI/material-theme-ui-lite):
 
 ```sh
-git clone --depth 1 https://github.com/AtomMaterialUI/material-theme-ui-lite /tmp/mtui
+git clone https://github.com/AtomMaterialUI/material-theme-ui-lite /tmp/mtui
+git -C /tmp/mtui checkout 177403842fdea09d38e0c30a9f2d4e655456ef3d
 npm run themes -- /tmp/mtui
 ```
 
@@ -355,5 +363,5 @@ Without them the site offers token pasting only.
 
 ## License
 
-MIT, see LICENSE. The theme colors come from Material Theme UI Lite (MIT), and the JetBrains keymap from the IntelliJ
-IDEA Keybindings extension for VS Code (MIT), see NOTICE.
+MIT, see LICENSE. The theme colors come from IntelliJ IDEA Community (Apache 2.0), VS Code (MIT) and Material Theme UI
+Lite (MIT), and the JetBrains keymap from the IntelliJ IDEA Keybindings extension for VS Code (MIT), see NOTICE.
