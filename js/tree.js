@@ -60,7 +60,7 @@ export class FileTree {
     /**
      * `onToggleViewed` adds a Viewed slot to each file; with `checks` the slot is a checkbox (files to include in a
      * commit) and `viewed` means checked. In a project tree (setFiles), `onOpenDir(path)` is told when a folder not read
-     * yet opens, and `onContext(event, {file} | {dir})` of a right click on a row.
+     * yet opens; `onContext(event, {file} | {dir})` of a right click on a row, true when it showed a menu.
      */
     constructor(el, {onSelect, onOpen = null, onToggleViewed = null, onOpenDir = null, onContext = null, checks = false, rootLabel = ''}) {
         this.el = el
@@ -112,9 +112,8 @@ export class FileTree {
         })
         el.addEventListener('contextmenu', (e) => {
             const row = e.target.closest('.tr')
-            if (!row || !this.project || !onContext) return
-            e.preventDefault()
-            onContext(e, row.dataset.file ? {file: row.dataset.file} : {dir: row.dataset.dir.split('|')[0]})
+            if (!row || !onContext || !(row.dataset.file || row.dataset.dir)) return
+            if (onContext(e, row.dataset.file ? {file: row.dataset.file} : {dir: row.dataset.dir.split('|')[0]})) e.preventDefault()
         })
     }
 

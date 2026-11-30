@@ -801,3 +801,12 @@ button.branch:hover, button.branch.open { background: var(--bg-hover); }
 .menu-star { color: var(--accent); }
 .menu-star .ic, .menu-html .ic { display: inline-block; vertical-align: -2px; width: 13px; height: 13px; margin-right: 4px; }
 .menu:focus { outline: none; }
+/* the arrows that apply a change to the other side in Monaco's diff editor (apply.js), as IntelliJ's: », «, and Append
+   while Ctrl or ⌘ is held; the side-by-side viewer draws its own on its divider (sbs.js) */
+.monaco-editor .jd-apply { cursor: pointer; background: var(--fg); opacity: .7;
+    -webkit-mask: var(--jd-arrow) center / 12px 12px no-repeat; mask: var(--jd-arrow) center / 12px 12px no-repeat;
+    --jd-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='M3 3l4 4-4 4M8 3l4 4-4 4' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+.monaco-editor .jd-apply:hover { opacity: 1; }
+.monaco-editor .jd-apply-l { --jd-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='M11 3L7 7l4 4M6 3L2 7l4 4' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+.jd-append .monaco-editor .jd-apply-mod { --jd-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='M3 3v6h8M8 6l3 3-3 3' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+.jd-append .monaco-editor .jd-apply-mod.jd-apply-l { --jd-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='M11 3v6H3M6 6L3 9l3 3' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }

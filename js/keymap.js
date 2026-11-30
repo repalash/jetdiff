@@ -13,6 +13,17 @@ export const DEFAULT_KEYMAP = 'jetbrains'
 export const DECLARATION = 'jd.goToDeclaration'
 export const BACK = 'jd.back'
 export const FORWARD = 'jd.forward'
+// IntelliJ's Accept Left Side and Accept Right Side (Diff.ApplyLeftSide, Diff.ApplyRightSide): the left side's change into
+// the right side, and the right's into the left
+export const APPLY_LEFT = 'jd.applyLeft'
+export const APPLY_RIGHT = 'jd.applyRight'
+
+// the diff's own keys, in either keymap: IntelliJ's (its macOS keymap's and its default one's), as VS Code has none; in a
+// read-only side too, which a change applies from
+const DIFF_KEYS = [
+    [APPLY_LEFT, 'ctrl+cmd+right', 'ctrl+alt+r', 'editorFocus'],
+    [APPLY_RIGHT, 'ctrl+cmd+left', 'ctrl+alt+a', 'editorFocus'],
+]
 
 // [command, macOS key, Windows/Linux key, when]. Editing commands keep `editorTextFocus` alone: in a read-only editor
 // they do nothing, and the key does not fall through to the browser (⌘D would bookmark the page).
@@ -53,6 +64,7 @@ const JETBRAINS = [
     [BACK, 'cmd+alt+left', null],
     [FORWARD, 'cmd+]', 'ctrl+alt+right'],
     [FORWARD, 'cmd+alt+right', null],
+    ...DIFF_KEYS,
 ]
 
 // F7 / Shift+F7 step through the differences (main.js) in either keymap: in the unified view's diff editor, Monaco's own
@@ -97,6 +109,7 @@ const JETBRAINS_REMOVED = [
 const VSCODE = [
     // Monaco's F12 needs a definition provider, which jetdiff's languages have not
     [DECLARATION, 'f12', 'f12'],
+    ...DIFF_KEYS,
 ]
 const VSCODE_REMOVED = [
     ['editor.action.revealDefinition', 'f12', 'f12'],
@@ -147,6 +160,18 @@ export function keyLabel(key) {
 export function shortcut(name, command) {
     const row = KEYS[name]?.[0].find((r) => r[0] === command && r[MAC ? 1 : 2])
     return row ? keyLabel(row[MAC ? 1 : 2]) : ''
+}
+
+/** Whether the key event `e` is `command`'s key in a keymap on this platform (for keys pressed outside the editors). */
+export function isAppKey(e, name, command) {
+    const row = KEYS[name]?.[0].find((r) => r[0] === command && r[MAC ? 1 : 2])
+    if (!row) return false
+    const parts = row[MAC ? 1 : 2].split('+'), key = parts.pop()
+    const want = {cmd: MAC && parts.includes('cmd'), ctrl: MAC ? parts.includes('ctrl') : parts.includes('ctrl') || parts.includes('cmd'),
+        alt: parts.includes('alt'), shift: parts.includes('shift')}
+    const code = NAMED[key] ? NAMED[key].replace('UpArrow', 'ArrowUp').replace('DownArrow', 'ArrowDown').replace('LeftArrow', 'ArrowLeft').replace('RightArrow', 'ArrowRight')
+        : /^[a-z]$/.test(key) ? 'Key' + key.toUpperCase() : key.toUpperCase()
+    return e.metaKey === want.cmd && e.ctrlKey === want.ctrl && e.altKey === want.alt && e.shiftKey === want.shift && (e.code === code || e.key === code)
 }
 
 let rules = null

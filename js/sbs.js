@@ -1,5 +1,11 @@
 import {DIFF_COLORS, EDITOR_COLORS, fullWidthSelection, HOVER} from './editor.js'
 import {caretLine, centredTop, changeFrom, normalizeChanges, StepOrigin} from './steps.js'
+import {appendKey} from './apply.js'
+import {pointTip} from './tooltip.js'
+
+// an arrow's box on the divider, and how far from its middle a touch still hits it (a mouse: the box's own half-width,
+// as the two arrows of a change are 16px apart)
+const ARROW = 14, TOUCH_HIT = 16
 
 /** Maps a fractional 0-based line position from one side to the other through the changes, piecewise linearly. */
 function mapPosition(changes, x, fromLeft) {
@@ -26,6 +32,10 @@ export class SideBySideViewer {
         this.onMove = null // scrolled, or the caret moved
         this.syncScroll = true
         this.highlight = 'words' // 'words' | 'lines' | 'none', as in the IDE's "Highlighting Differences"
+        this.targets = {L: false, R: false} // the editable sides, which the arrows apply changes to
+        this.titles = {L: '', R: ''} // what an arrow into each side says
+        this.onApply = null // (change index, side applied to, append)
+        this.hover = null // the arrow under the pointer: {i, to}
 
         container.innerHTML = `
             <div class="sbs">
@@ -113,6 +123,48 @@ export class SideBySideViewer {
         this.decoR = this.right.createDecorationsCollection()
         this.resizeObs = new ResizeObserver(() => this.draw())
         this.resizeObs.observe(this.canvas)
+        this.mod = appendKey(() => this._requestDraw())
+        this._arrowEvents()
+    }
+
+    /** The arrows' pointer events: hover (with a tip, as IntelliJ's), and a click or a tap that applies. */
+    _arrowEvents() {
+        const cv = this.canvas
+        let timer = 0, hideTip = null
+        const unhover = () => {
+            clearTimeout(timer)
+            hideTip?.()
+            hideTip = null
+            if (!this.hover) return
+            this.hover = null
+            cv.style.cursor = ''
+            this._requestDraw()
+        }
+        cv.addEventListener('pointermove', (e) => {
+            const hit = this._arrowAt(e.offsetX, e.offsetY, e.pointerType !== 'mouse')
+            if (hit?.i === this.hover?.i && hit?.to === this.hover?.to) return
+            unhover()
+            if (!hit) return
+            this.hover = hit
+            cv.style.cursor = 'pointer'
+            this._requestDraw()
+            if (e.pointerType !== 'mouse') return
+            timer = setTimeout(() => {
+                const r = cv.getBoundingClientRect()
+                hideTip = pointTip(r.left + hit.x, r.top + hit.y + ARROW / 2, this._title(hit))
+            }, 300)
+        })
+        cv.addEventListener('pointerleave', unhover)
+        cv.addEventListener('click', (e) => {
+            const hit = this._arrowAt(e.offsetX, e.offsetY, e.pointerType && e.pointerType !== 'mouse')
+            unhover()
+            if (!hit) return
+            this.onApply?.(hit.i, hit.to, (e.ctrlKey || e.metaKey) && this.changes[hit.i].type === 'mod')
+        })
+    }
+
+    _title({i, to}) {
+        return this.mod.held() && this.changes[i]?.type === 'mod' ? 'Append' : this.titles[to]
     }
 
     _ed(side) { return side === 'L' ? this.left : this.right }
@@ -150,10 +202,84 @@ export class SideBySideViewer {
         this.draw()
     }
 
-    /** Makes the right side (the PR's head) editable. */
-    setEditable(on) {
+    /**
+     * Makes the right side (the PR's head) editable, and the left too with `left`; the arrows apply changes into the
+     * sides editable, saying `titles` ({L, R}).
+     */
+    setEditable(on, left = false, titles = this.titles) {
         this.right.updateOptions({readOnly: !on, domReadOnly: !on})
+        this.left.updateOptions({readOnly: !left, domReadOnly: !left})
         this.root.classList.toggle('editable', !!on)
+        this.targets = {L: !!left, R: !!on}
+        this.titles = titles
+        this.hover = null
+        this.draw()
+    }
+
+    /**
+     * The arrows: one into each editable side on every change, at the top of the change on the side it applies from,
+     * as IntelliJ draws them on that side's gutter: [{i, to, x, y}], `x`, `y` the middle of each.
+     */
+    _arrows() {
+        if (this.one || this.highlight === 'none' || !(this.targets.L || this.targets.R)) return []
+        const lh = this.lineHeight, H = this.canvas.clientHeight
+        const sL = this.left.getScrollTop(), sR = this.right.getScrollTop()
+        const out = []
+        this.changes.forEach((c, i) => {
+            if (this.targets.R) {
+                const y = c.l1 > c.l0 ? c.l0 * lh - sL + lh / 2 : c.l0 * lh - sL
+                if (y > -lh && y < H + lh) out.push({i, to: 'R', x: this.numW + ARROW / 2 + 2, y})
+            }
+            if (this.targets.L) {
+                const y = c.r1 > c.r0 ? c.r0 * lh - sR + lh / 2 : c.r0 * lh - sR
+                if (y > -lh && y < H + lh) out.push({i, to: 'L', x: this.numW + this.curveW - ARROW / 2 - 2, y})
+            }
+        })
+        return out
+    }
+
+    _arrowAt(x, y, touch) {
+        const rx = touch ? TOUCH_HIT : ARROW / 2 + 1, ry = touch ? TOUCH_HIT : this.lineHeight / 2
+        let best = null
+        for (const a of this._arrows()) {
+            const d = Math.abs(a.x - x) + Math.abs(a.y - y)
+            if (Math.abs(a.x - x) <= rx && Math.abs(a.y - y) <= ry && (!best || d < best.d)) best = {...a, d}
+        }
+        return best
+    }
+
+    /** IntelliJ's arrow icons: », «, or (append) an arrow that turns down under the other side's lines. */
+    _drawArrow(ctx, {i, to, x, y}) {
+        const hover = this.hover?.i === i && this.hover?.to === to
+        if (hover) {
+            ctx.fillStyle = EDITOR_COLORS.selection
+            ctx.beginPath()
+            ctx.roundRect(x - ARROW / 2 - 1, y - ARROW / 2 - 1, ARROW + 2, ARROW + 2, 3)
+            ctx.fill()
+        }
+        const d = to === 'R' ? 1 : -1
+        ctx.strokeStyle = EDITOR_COLORS.fg
+        ctx.globalAlpha = hover ? 1 : 0.7
+        ctx.lineWidth = 1.5
+        ctx.lineCap = 'round'
+        ctx.lineJoin = 'round'
+        ctx.beginPath()
+        if (this.mod.held() && this.changes[i].type === 'mod') {
+            ctx.moveTo(x - 4 * d, y - 4)
+            ctx.lineTo(x - 4 * d, y + 2)
+            ctx.lineTo(x + 4 * d, y + 2)
+            ctx.moveTo(x + 1 * d, y - 1)
+            ctx.lineTo(x + 4 * d, y + 2)
+            ctx.lineTo(x + 1 * d, y + 5)
+        } else {
+            for (const o of [-3, 2]) {
+                ctx.moveTo(x + (o - 2) * d, y - 4)
+                ctx.lineTo(x + (o + 2) * d, y)
+                ctx.lineTo(x + (o - 2) * d, y + 4)
+            }
+        }
+        ctx.stroke()
+        ctx.globalAlpha = 1
     }
 
     _layoutDivider() {
@@ -315,6 +441,7 @@ export class SideBySideViewer {
         }
         drawNums(this.left, this.emptyL, sL, x0 - 8, 'right')
         drawNums(this.right, this.emptyR, sR, W - 8, 'right')
+        for (const a of this._arrows()) this._drawArrow(ctx, a)
         // the line a step went to, as in the IDE: a » before its number, until the user scrolls or moves the caret
         if (this.origin.from === 'step' && this.stepSide && !this.one) {
             const left = this.stepSide === 'L'
@@ -408,6 +535,7 @@ export class SideBySideViewer {
 
     dispose() {
         cancelAnimationFrame(this._raf)
+        this.mod.dispose()
         this.resizeObs.disconnect()
         this.disposables.forEach((d) => d.dispose())
         this.origin.dispose()

@@ -1,7 +1,8 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import {test, expect} from './fixture.js'
+import {strFromU8, unzipSync} from 'fflate'
+import {test, expect, clickArrow, sideText} from './fixture.js'
 
 // Playwright cannot drive the browser's folder picker: the Origin Private File System gives real directory handles, and
 // showDirectoryPicker is stubbed to hand them out. The read-only mode (no showDirectoryPicker) takes a real folder through
@@ -270,7 +271,6 @@ test('Compare with Folder lists the files that differ, added, removed and change
     await expect(page.locator('.sbs-left .view-lines')).toContainText('old line')
     await expect(page.locator('.sbs-right .view-lines')).toContainText('new line')
     await expect(page.locator('#diff-count')).toHaveText('1 difference')
-    await expect(page.locator('#btn-edit')).toBeHidden()
 
     // from the start page, with two picks
     await page.goto('./')
@@ -280,6 +280,210 @@ test('Compare with Folder lists the files that differ, added, removed and change
     await page.locator('#cf-go').click()
     await expect(page.locator('#title')).toHaveText('Compare right with left')
     await expect(page.locator('#tree .tr-file[data-file="new.txt"]')).toHaveClass(/st-removed/)
+})
+
+/** Compares the folders `left` and `right` from the start page, and opens the file `file`. */
+async function compare(page, left, right, file) {
+    await willPick(page, left, right)
+    await page.locator('#land-compare').click()
+    await page.locator('#cf-go').click()
+    await expect(page.locator('#title')).toHaveText(`Compare ${left} with ${right}`)
+    if (!file) return
+    await page.locator(`#tree .tr-file[data-file="${file}"]`).click()
+    await expect(page.locator('#view-sbs')).toHaveClass(/active/)
+    await expect(page.locator('#loading-bar')).not.toHaveClass(/\bon\b/)
+}
+
+const MERGE = {
+    left: {'app.ts': 'const a = 1\nconst b = 2\nkeep\nconst c = 3\n', 'only-left.txt': 'left\n', 'same.txt': 'same\n', 'lib/x.ts': 'x\n'},
+    right: {'app.ts': 'const a = 10\nconst b = 2\nkeep\nconst c = 30\n', 'only-right.txt': 'right\n', 'same.txt': 'same\n', 'lib/x.ts': 'X\n'},
+}
+
+test('Compare Folders: a change applied each way with its arrow and undone, either side edited, each saved to its own folder', async ({page}) => {
+    await page.goto('./')
+    await makeFolder(page, 'left', MERGE.left)
+    await makeFolder(page, 'right', MERGE.right)
+    await compare(page, 'left', 'right', 'app.ts')
+    await expect(page.locator('#diff-count')).toHaveText('2 differences')
+    await expect(page.locator('#btn-edit')).toHaveClass(/on/)
+
+    // the left side's first line into the right side
+    await clickArrow(page, 'R', 0)
+    expect(await sideText(page, 'R')).toBe('const a = 1\nconst b = 2\nkeep\nconst c = 30\n')
+    await expect(page.locator('#diff-count')).toHaveText('1 difference')
+    await expect.poll(() => diskText(page, 'right', 'app.ts')).toBe('const a = 1\nconst b = 2\nkeep\nconst c = 30\n')
+    // Undo, where the change went
+    await page.keyboard.press('ControlOrMeta+z')
+    expect(await sideText(page, 'R')).toBe(MERGE.right['app.ts'])
+    await expect.poll(() => diskText(page, 'right', 'app.ts')).toBe(MERGE.right['app.ts'])
+    // the right side's last line into the left side
+    await expect(page.locator('#diff-count')).toHaveText('2 differences')
+    await clickArrow(page, 'L', 3)
+    expect(await sideText(page, 'L')).toBe('const a = 1\nconst b = 2\nkeep\nconst c = 30\n')
+    await expect.poll(() => diskText(page, 'left', 'app.ts')).toBe('const a = 1\nconst b = 2\nkeep\nconst c = 30\n')
+    await page.keyboard.press('ControlOrMeta+z')
+    expect(await sideText(page, 'L')).toBe(MERGE.left['app.ts'])
+    await expect.poll(() => diskText(page, 'left', 'app.ts')).toBe(MERGE.left['app.ts'])
+
+    // either side typed in, each saved to its folder; the left side's edit is the left folder's
+    await page.locator('.sbs-left .view-line', {hasText: 'keep'}).click()
+    await page.keyboard.press('End')
+    await page.keyboard.type(' // left')
+    await page.locator('.sbs-right .view-line', {hasText: 'keep'}).click()
+    await page.keyboard.press('End')
+    await page.keyboard.type(' // right')
+    await expect(page.locator('.sbs-head-left .tag-ed')).toHaveText('edited here')
+    await expect(page.locator('.sbs-head-right .tag-ed')).toHaveText('edited here')
+    await page.keyboard.press('ControlOrMeta+s')
+    await expect(page.locator('#toasts')).toContainText('Saved app.ts to left and right')
+    await expect.poll(() => diskText(page, 'left', 'app.ts')).toBe('const a = 1\nconst b = 2\nkeep // left\nconst c = 3\n')
+    await expect.poll(() => diskText(page, 'right', 'app.ts')).toBe('const a = 10\nconst b = 2\nkeep // right\nconst c = 30\n')
+
+    // the Changes tab: both folders' files, each under its folder
+    await page.locator('#btn-commit').click()
+    await expect(page.locator('#btn-commit')).toHaveText('Changes (2)')
+    await expect(page.locator('#cmt-tree .tr-dir .tn')).toHaveText(['Changes', 'left', 'right'])
+    await expect(page.locator('#cmt-tree .tr-file')).toHaveCount(2)
+    await expect(page.locator('#cmt-local-text')).toContainText('Saved to left as you type.')
+    await expect(page.locator('#cmt-local-text')).toContainText('Saved to right as you type.')
+    // Rollback of the left one's only
+    await page.locator('#cmt-tree .tr-file[data-file="right/app.ts"] .tck').click()
+    page.once('dialog', (d) => d.accept())
+    await page.locator('#cmt-rollback').click()
+    await expect.poll(() => diskText(page, 'left', 'app.ts')).toBe(MERGE.left['app.ts'])
+    expect(await diskText(page, 'right', 'app.ts')).toBe('const a = 10\nconst b = 2\nkeep // right\nconst c = 30\n')
+    await expect(page.locator('#cmt-tree .tr-file')).toHaveCount(1)
+})
+
+test('Compare Folders: lines selected inside a change apply alone, with the keys', async ({page}) => {
+    await page.goto('./')
+    await makeFolder(page, 'left', {'a.txt': 'x\none\ntwo\nthree\ny\n'})
+    await makeFolder(page, 'right', {'a.txt': 'x\nONE\nTWO\nTHREE\ny\n'})
+    await compare(page, 'left', 'right', 'a.txt')
+    // one line of the left side's into the right side: ahead of the right side's lines, as IntelliJ applies part of a change
+    await page.locator('.sbs-left .view-line', {hasText: 'two'}).click()
+    await page.keyboard.press('Home')
+    await page.keyboard.press('Shift+End')
+    await page.keyboard.press('Control+Alt+r')
+    expect(await sideText(page, 'R')).toBe('x\ntwo\nONE\nTWO\nTHREE\ny\n')
+    // one line of the right side's into the left side: after the left side's
+    await page.locator('.sbs-right .view-line', {hasText: 'THREE'}).click()
+    await page.keyboard.press('Home')
+    await page.keyboard.press('Shift+End')
+    await page.keyboard.press('Control+Alt+a')
+    expect(await sideText(page, 'L')).toBe('x\none\ntwo\nthree\nTHREE\ny\n')
+    await expect.poll(() => diskText(page, 'left', 'a.txt')).toBe('x\none\ntwo\nthree\nTHREE\ny\n')
+    await expect.poll(() => diskText(page, 'right', 'a.txt')).toBe('x\ntwo\nONE\nTWO\nTHREE\ny\n')
+    // Search Everywhere's names, as IntelliJ's
+    await page.locator('#btn-search').click()
+    await page.locator('.pal-input input').fill('accept')
+    await expect(page.locator('.pal-list')).toContainText('Accept Left Side')
+    await expect(page.locator('.pal-list')).toContainText('Accept Right Side')
+})
+
+test('Compare Folders: the list copies a file to either side and deletes one only one side has; a file made the same leaves it', async ({page}) => {
+    await page.goto('./')
+    await makeFolder(page, 'left', MERGE.left)
+    await makeFolder(page, 'right', MERGE.right)
+    await compare(page, 'left', 'right')
+    const file = (p) => page.locator(`#tree .tr-file[data-file="${p}"]`)
+    await expect(page.locator('#tree .tr-file')).toHaveCount(4)
+    await expect(page.locator('#notes')).toContainText('1 file the same in both is not listed.')
+
+    // a changed file, to the right
+    await file('lib/x.ts').click({button: 'right'})
+    await expect(page.locator('#menu')).toContainText('Copy to Right')
+    await expect(page.locator('#menu')).not.toContainText('Delete')
+    await page.locator('.menu-item', {hasText: 'Copy to Right'}).click()
+    await expect.poll(() => diskText(page, 'right', 'lib/x.ts')).toBe('x\n')
+    await expect(file('lib/x.ts')).toHaveCount(0)
+    await expect(page.locator('#notes')).toContainText('2 files the same in both are not listed.')
+    // a copy is an edit of that side: Rollback undoes it, and the file is listed again
+    await page.locator('#btn-commit').click()
+    await expect(page.locator('#cmt-tree .tr-file')).toHaveCount(1)
+    page.once('dialog', (d) => d.accept())
+    await page.locator('#cmt-rollback').click()
+    await expect.poll(() => diskText(page, 'right', 'lib/x.ts')).toBe('X\n')
+    await expect(file('lib/x.ts')).toHaveClass(/st-modified/)
+    await expect(page.locator('#notes')).toContainText('1 file the same in both is not listed.')
+    await page.locator('#strip-changes').click()
+    await file('lib/x.ts').click({button: 'right'})
+    await page.locator('.menu-item', {hasText: 'Copy to Right'}).click()
+    await expect(file('lib/x.ts')).toHaveCount(0)
+    // a file the left side lacks, to the left: made there, its folders too
+    await makeFolder(page, 'right', {'deep/new/n.txt': 'n\n'})
+    await page.locator('#btn-reload').click()
+    await expect(file('deep/new/n.txt')).toBeVisible()
+    await file('deep/new/n.txt').click({button: 'right'})
+    await page.locator('.menu-item', {hasText: 'Copy to Left'}).click()
+    await expect.poll(() => diskText(page, 'left', 'deep/new/n.txt')).toBe('n\n')
+    await expect(file('deep/new/n.txt')).toHaveCount(0)
+
+    // a file only the left side has: deleted, after a question
+    await file('only-left.txt').click({button: 'right'})
+    await expect(page.locator('#menu')).not.toContainText('Copy to Left')
+    page.once('dialog', (d) => { expect(d.message()).toBe('Delete only-left.txt from left? It is deleted on the disk.'); d.accept() })
+    await page.locator('.menu-item', {hasText: 'Delete from Left'}).click()
+    await expect.poll(() => diskText(page, 'left', 'only-left.txt')).toBeNull()
+    await expect(file('only-left.txt')).toHaveCount(0)
+    // dismissed, nothing goes
+    await file('only-right.txt').click({button: 'right'})
+    page.once('dialog', (d) => d.dismiss())
+    await page.locator('.menu-item', {hasText: 'Delete from Right'}).click()
+    await expect(file('only-right.txt')).toBeVisible()
+    expect(await diskText(page, 'right', 'only-right.txt')).toBe('right\n')
+
+    // the file shown, from Search Everywhere
+    await file('app.ts').click()
+    await page.locator('#btn-search').click()
+    await page.locator('.pal-input input').fill('copy file to left')
+    await page.keyboard.press('Enter')
+    await expect.poll(() => diskText(page, 'left', 'app.ts')).toBe(MERGE.right['app.ts'])
+    await expect(file('app.ts')).toHaveCount(0)
+    await expect(page.locator('#tree .tr-file')).toHaveCount(1)
+})
+
+test('Compare Folders: a file changed on the disk is not written over; Overwrite writes it', async ({page}) => {
+    await page.goto('./')
+    await makeFolder(page, 'left', MERGE.left)
+    await makeFolder(page, 'right', MERGE.right)
+    await compare(page, 'left', 'right', 'app.ts')
+    await makeFolder(page, 'left', {'app.ts': 'changed elsewhere\n'})
+    await page.locator('.sbs-left .view-line', {hasText: 'keep'}).click()
+    await page.keyboard.press('End')
+    await page.keyboard.type('!')
+    await expect(page.locator('#toasts')).toContainText('app.ts changed on the disk since jetdiff read it: not overwritten. Your edit is kept.')
+    await expect(page.locator('.sbs-head-left .tag-ro')).toHaveText('not saved')
+    expect(await diskText(page, 'left', 'app.ts')).toBe('changed elsewhere\n')
+    await page.locator('#btn-commit').click()
+    await expect(page.locator('#cmt-err')).toContainText('left: app.ts changed on the disk')
+    await page.locator('#cmt-err [data-overwrite]').click()
+    await expect.poll(() => diskText(page, 'left', 'app.ts')).toBe('const a = 1\nconst b = 2\nkeep!\nconst c = 3\n')
+    await expect(page.locator('.sbs-head-left .tag-ro')).toHaveCount(0)
+})
+
+test('a folder open in its own view and compared is the same folder: its edits show in both', async ({page}) => {
+    await page.goto('./')
+    await makeFolder(page, 'left', MERGE.left)
+    await makeFolder(page, 'right', MERGE.right)
+    await openFolder(page, 'left')
+    await row(page, 'same.txt').click()
+    await typeInFile(page, ' and more')
+    await willPick(page, 'right')
+    await page.locator('#btn-search').click()
+    await page.locator('.pal-input input').fill('Compare with Folder')
+    await page.keyboard.press('Enter')
+    await expect(page.locator('#title')).toHaveText('Compare left with right')
+    await row(page, 'same.txt').click()
+    await expect(page.locator('#view-sbs')).toHaveClass(/active/)
+    await page.locator('.sbs-left .view-line').first().click()
+    await page.keyboard.press('End')
+    await page.keyboard.type('!')
+    await expect(page.locator('#view-sbs .sbs-head-left .tag-ed')).toHaveText('edited here')
+    await page.goBack()
+    await expect(page.locator('#title')).toHaveText('Local folder left')
+    await expect(page.locator('.sbs-right .view-lines')).toContainText('same and more!')
+    await expect.poll(() => diskText(page, 'left', 'same.txt')).toBe('same and more!\n')
 })
 
 /** A folder on the test machine's disk, for the webkitdirectory input: its path. */
@@ -348,6 +552,49 @@ test.describe('without the File System Access API', () => {
         expect(dialog.type()).toBe('beforeunload')
         await dialog.dismiss()
     })
+
+    test('two read-only copies compared: either side edited in the tab, the edits counted, and downloaded under each folder', async ({page}) => {
+        const a = diskFolder('one', {'a.txt': 'a\nb\n', 'same.txt': 'same\n'})
+        const b = diskFolder('two', {'a.txt': 'a\nB\n', 'same.txt': 'same\n'})
+        await page.goto('./')
+        let chooser = page.waitForEvent('filechooser')
+        await page.locator('#land-folder').click()
+        await (await chooser).setFiles(a)
+        await expect(page.locator('#state-pill')).toHaveText('Read-only')
+        // an edit of the copy counts in the compare: same.txt differs now
+        await row(page, 'same.txt').click()
+        await typeInFile(page, ' here')
+        chooser = page.waitForEvent('filechooser')
+        await page.locator('#btn-search').click()
+        await page.locator('.pal-input input').fill('Compare with Folder')
+        await page.keyboard.press('Enter')
+        await (await chooser).setFiles(b)
+        await expect(page.locator('#title')).toHaveText('Compare one with two')
+        await expect(page.locator('#state-pill')).toHaveText('Read-only')
+        await expect(page.locator('#tree .tr-file')).toHaveCount(2)
+        await expect(page.locator('#notes')).toContainText('Each side is edited and kept in this tab (Download saves the edits)')
+        await row(page, 'a.txt').click()
+        await expect(page.locator('#view-sbs')).toHaveClass(/active/)
+        await expect(page.locator('#loading-bar')).not.toHaveClass(/\bon\b/)
+        await clickArrow(page, 'L', 1)
+        expect(await sideText(page, 'L')).toBe('a\nB\n')
+        await page.locator('.sbs-right .view-line').first().click()
+        await page.keyboard.press('End')
+        await page.keyboard.type('!')
+        await page.keyboard.press('ControlOrMeta+s')
+        await expect(page.locator('#toasts')).toContainText('one and two are read-only in this browser: Download saves your edits')
+        await page.locator('#btn-commit').click()
+        await expect(page.locator('#cmt-local-text')).toContainText('Read-only copies of one and two: Download saves the checked files')
+        await expect(page.locator('#cmt-tree .tr-file')).toHaveCount(3)
+        const download = page.waitForEvent('download')
+        await page.locator('#cmt-save').click()
+        const file = await download
+        expect(file.suggestedFilename()).toBe('one-two-edits.zip')
+        const zip = unzipSync(fs.readFileSync(await file.path()))
+        expect(Object.fromEntries(Object.entries(zip).map(([k, v]) => [k, strFromU8(v)]))).toEqual({
+            'one/a.txt': 'a\nB\n', 'one/same.txt': 'same here\n', 'two/a.txt': 'a!\nB\n',
+        })
+    })
 })
 
 test.describe('offline', () => {
@@ -381,4 +628,25 @@ test('@phone a folder opens, is edited and saves on a phone', async ({page}) => 
     await typeInFile(page, ' and more')
     await expect.poll(() => diskText(page, 'demo', 'notes.txt')).toBe('one and more\ntwo\nthree\n')
     await expect(page.locator('#btn-commit')).toHaveText('Changes')
+})
+
+test('@phone two folders compared on a phone: the unified view applies a change with its arrow, saved to the folder', async ({page}) => {
+    await page.goto('./')
+    await makeFolder(page, 'left', MERGE.left)
+    await makeFolder(page, 'right', MERGE.right)
+    await willPick(page, 'left', 'right')
+    await page.locator('#land-compare').click()
+    await page.locator('#cf-go').click()
+    await expect(page.locator('#title')).toContainText('Compare')
+    await page.locator('#btn-drawer').click()
+    await page.locator('#tree .tr-file[data-file="app.ts"]').click()
+    await expect(page.locator('#view-unified')).toHaveClass(/active/)
+    await expect(page.locator('#uni-ed .jd-apply-r')).toHaveCount(2)
+    await page.locator('#uni-ed .jd-apply-r').first().tap()
+    await expect.poll(() => diskText(page, 'right', 'app.ts')).toBe('const a = 1\nconst b = 2\nkeep\nconst c = 30\n')
+    await expect(page.locator('#diff-count')).toHaveText('1 difference')
+    // into the left side, from the glyph margin of the one editor
+    await page.locator('#uni-ed .jd-apply-l').first().tap()
+    await expect.poll(() => diskText(page, 'left', 'app.ts')).toBe('const a = 1\nconst b = 2\nkeep\nconst c = 30\n')
+    await expect(page.locator('#btn-commit')).toHaveText('Changes (2)')
 })

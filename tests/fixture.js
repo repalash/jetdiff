@@ -171,4 +171,24 @@ export async function ready(page) {
     await expect(page.locator('#loading-bar')).not.toHaveClass(/\bon\b/)
 }
 
+/** The text of the side `side` ('L' or 'R') of the side-by-side viewer. */
+export const sideText = (page, side) => page.evaluate((s) => {
+    const ed = window.monaco.editor.getEditors().find((e) => e.getContainerDomNode().closest(s === 'L' ? '.sbs-left' : '.sbs-right'))
+    return ed.getModel().getValue()
+}, side)
+
+/**
+ * Clicks the arrow into the side `to` of the change whose first line (0-based, on the side it applies from) is `line`, in
+ * the side-by-side viewer at the top of its scroll. `point`: that side has no lines there (the arrow is on the boundary).
+ */
+export async function clickArrow(page, to, line, {point = false, modifiers = []} = {}) {
+    const box = await page.locator('#view-sbs .sbs-divider').boundingBox()
+    // the divider: the line numbers of each side, and the 34px of the connectors between them (sbs.js)
+    const numW = (box.width - 34) / 2
+    const x = to === 'R' ? numW + 9 : numW + 25
+    const y = line * 20 + (point ? 0 : 10)
+    await page.mouse.move(box.x + x, box.y + y)
+    await page.mouse.click(box.x + x, box.y + y, {modifiers})
+}
+
 export {expect}
