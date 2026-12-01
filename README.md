@@ -67,8 +67,8 @@ lists IntelliJ shows as its recent projects, each with a colored badge: Recent (
 repositories opened here; a right-click, the ⋮ or the menu key offers Open in New Tab, Copy Link and Remove from Recent,
 also ⌥⌫/Alt+Delete, with Undo), Your open pull requests (signed in), Available offline, and a snapshot's repositories.
 The search filters them as you type; ↓ goes into the list, ↑↓ move, Enter opens. Beside the lists (under them on a
-narrow screen), a panel says what jetdiff is, with the illustration (a light or a dark one, as the theme is) and a screenshot. A first visit, with nothing to list,
-gets a welcome instead: an illustration, what jetdiff is, the link field, examples, Open Folder… and Compare Folders…,
+narrow screen), a panel says what jetdiff is, with a painting (public domain: Eugène Boudin's *Seascape with Open Sky* in a light theme, Martin Johnson Heade's *Point Judith, Rhode Island* in a dark one, both in the Cleveland Museum of Art's open access collection) and a screenshot. A first visit, with nothing to list,
+gets a welcome instead: the painting, what jetdiff is, the link field, examples, Open Folder… and Compare Folders…,
 and at its foot a screenshot.
 **Customize** sets the theme and the editors' keymap, and has the offline downloads and packs; **Learn** has the
 examples, the main keys, the line for an AI agent's instructions with Copy, and links. On a phone the sidebar folds into

@@ -575,9 +575,15 @@ const exampleHtml = ([pr, lang], withLang) => {
     return `<a class="land-example" href="${esc(prHref({owner, repo}, number))}" title="${esc(lang)}">${esc(prKey({owner, repo}, number))}${withLang ? ` <span class="dim">${esc(lang)}</span>` : ''}</a>`
 }
 
-/** The welcome illustration, in the version for the theme's kind (style.css shows the one; the other is not loaded). */
-const artHtml = () => ['light', 'dark'].map((kind) =>
-    `<img class="land-art art-${kind}" src="./docs/welcome-${kind}.webp" alt="" width="1200" height="675" loading="lazy">`).join('')
+// The start page's picture, a painting in the public domain for each kind of theme
+const ART = {
+    light: 'Eugène Boudin, Seascape with Open Sky, 1860 (Cleveland Museum of Art, public domain)',
+    dark: 'Martin Johnson Heade, Point Judith, Rhode Island, 1867–68 (Cleveland Museum of Art, public domain)',
+}
+
+/** The start page's picture, in the version for the theme's kind (style.css shows the one; the other is not loaded). */
+const artHtml = () => Object.entries(ART).map(([kind, credit]) =>
+    `<img class="land-art art-${kind}" src="./docs/welcome-${kind}.webp" alt="${esc(credit)}" title="${esc(credit)}" width="1200" height="675" loading="lazy">`).join('')
 
 /** The Projects tab of a first visit: what jetdiff is, its three ways in, and how it looks. */
 const emptyProjectsHtml = () => `

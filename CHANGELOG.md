@@ -3,6 +3,12 @@
 What changed in each version of jetdiff deployed to [jetdiff.com](https://jetdiff.com). The version is
 `package.json`'s; a new feature raises the minor number, a fix the patch number (0.x while jetdiff is young).
 
+## 0.2.3 — 2026-12-01
+
+- The start page's picture is a painting of the sky in place of the illustration: Eugène Boudin's *Seascape with Open
+  Sky* (1860) in a light theme, Martin Johnson Heade's moonlit *Point Judith, Rhode Island* (1867–68) in a dark one,
+  both public domain, from the Cleveland Museum of Art.
+
 ## 0.2.2 — 2026-12-01
 
 - The start page's illustration, sharp, in a light and a dark version that follow the theme.
