@@ -1,0 +1,166 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+@font-face { font-family: Inter; font-weight: 400; src: url(inter400.woff2); }
+@font-face { font-family: Inter; font-weight: 600; src: url(inter600.woff2); }
+@font-face { font-family: Mono; src: url(mono.woff2); }
+html, body { margin: 0; background: #000; }
+.art { position: relative; width: 1600px; height: 900px; overflow: hidden; font-family: Inter, sans-serif; color: var(--ink); background: var(--bg0); }
+.art::after { content: ''; position: absolute; inset: 0; pointer-events: none; opacity: var(--grain); mix-blend-mode: overlay;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='260'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); }
+.dark { --bg0: #10141b; --bg1: #1a212d; --pane: #222b38; --pane2: #2b3646; --line: #4b596b; --ink: #eef1f6; --dim: #8e9aab; --grain: .1; }
+.light { --bg0: #eef2f7; --bg1: #ffffff; --pane: #ffffff; --pane2: #f3f6fa; --line: #cbd4df; --ink: #121a24; --dim: #667386; --grain: .06; }
+.ph { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.brand { position: absolute; display: flex; align-items: center; gap: 16px; }
+.brand b { font-size: 34px; font-weight: 600; letter-spacing: -.01em; }
+.h1 { font-weight: 600; letter-spacing: -.03em; line-height: 1.02; }
+.mono { font-family: Mono, monospace; }
+.win { position: absolute; border-radius: 18px; overflow: hidden; box-shadow: 0 40px 120px rgba(0,0,0,.45), 0 0 0 1px rgba(255,255,255,.12); }
+</style>
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <!-- duotones: shadows to highlights -->
+    <filter id="duo-brand" color-interpolation-filters="sRGB"><feColorMatrix type="saturate" values="0"/>
+      <feComponentTransfer><feFuncR type="table" tableValues="0.06 0.07 0.98 1"/><feFuncG type="table" tableValues="0.08 0.48 0.53 0.95"/><feFuncB type="table" tableValues="0.12 0.93 0.13 0.85"/></feComponentTransfer></filter>
+    <filter id="duo-blue" color-interpolation-filters="sRGB"><feColorMatrix type="saturate" values="0"/>
+      <feComponentTransfer><feFuncR type="table" tableValues="0.04 0.07 0.85"/><feFuncG type="table" tableValues="0.07 0.45 0.94"/><feFuncB type="table" tableValues="0.14 0.93 1"/></feComponentTransfer></filter>
+    <filter id="duo-orange" color-interpolation-filters="sRGB"><feColorMatrix type="saturate" values="0"/>
+      <feComponentTransfer><feFuncR type="table" tableValues="0.09 0.98 1"/><feFuncG type="table" tableValues="0.06 0.51 0.95"/><feFuncB type="table" tableValues="0.06 0.13 0.86"/></feComponentTransfer></filter>
+    <filter id="duo-light" color-interpolation-filters="sRGB"><feColorMatrix type="saturate" values="0"/>
+      <feComponentTransfer><feFuncR type="table" tableValues="0.07 0.55 0.98"/><feFuncG type="table" tableValues="0.46 0.76 0.98"/><feFuncB type="table" tableValues="0.93 0.98 1"/></feComponentTransfer></filter>
+    <filter id="mono" color-interpolation-filters="sRGB"><feColorMatrix type="saturate" values="0"/></filter>
+  </defs>
+</svg>
+<div id="out"></div>
+<script>
+// the logo's own geometry (icons/icon.svg, a 128 grid)
+const LOGO = {
+  panes: '<rect x="16" y="16" width="42" height="96" rx="9"/><rect x="70" y="16" width="42" height="96" rx="9"/>',
+  lines: 'M26 31h18m-18 11h8m-8 54h17m36-65h19M79 96h18',
+  orange: 'M16 60H38C52 60 56 71 70 72L67 79H16Z',
+  blue: 'M43 79C63 79 66 62 79 51C86 45 92 43 101 43H112V79Z',
+}
+const ICON = '<img src="icon.svg" width="56" height="56">'
+const TAG = ['Code changes, side by side.', 'Your IDE\'s diff, in the browser.', 'Review it like you wrote it.', 'Diff anything. Anywhere.']
+const SUB = 'Pull requests, branches and local folders, in an IDE-style side-by-side diff.'
+const filt = (t) => ({none: '', brand: 'url(#duo-brand)', blue: 'url(#duo-blue)', orange: 'url(#duo-orange)', light: 'url(#duo-light)', mono: 'url(#mono)',
+  blur: 'blur(70px) saturate(1.6)', soft: 'blur(14px) saturate(1.3)'}[t] || '')
+const photo = (p, t, extra = '') => `<img class="ph" src="p${p}.jpg" style="filter:${filt(t)};${t === 'blur' ? 'transform:scale(1.25);' : ''}${extra}">`
+const brand = (x, y, sub = true) => `<div class="brand" style="left:${x}px;top:${y}px">${ICON}<div><b>jetdiff</b>${sub ? '<div style="font-size:17px;color:var(--dim);margin-top:2px">Code changes, side by side</div>' : ''}</div></div>`
+
+const L = {
+  // 1: the logo, large, its ribbons filled with the photograph; the name beside it
+  ribbons: (c) => `
+    <svg class="ph" viewBox="0 0 1600 900">
+      <defs><pattern id="ph" patternContentUnits="objectBoundingBox" width="1" height="1"><image href="p${c.p}.jpg" width="1" height="1" preserveAspectRatio="xMidYMid slice" style="filter:${filt(c.t)}"/></pattern>
+      <filter id="sh" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#000" flood-opacity="${c.theme === 'dark' ? .5 : .12}"/></filter></defs>
+      <g transform="translate(${c.alt ? 760 : 470} 90) scale(6.25) translate(-16 -16)">
+        <g fill="var(--pane)" filter="url(#sh)">${LOGO.panes}</g>
+        <path d="${LOGO.lines}" fill="none" stroke="var(--line)" stroke-width="4" stroke-linecap="round"/>
+        <path d="${LOGO.orange}" fill="url(#ph)"/><path d="${LOGO.blue}" fill="url(#ph)"/>
+        <path d="${LOGO.orange}" fill="none" stroke="rgba(255,255,255,.35)" stroke-width=".4"/><path d="${LOGO.blue}" fill="none" stroke="rgba(255,255,255,.35)" stroke-width=".4"/>
+      </g>
+    </svg>
+    ${c.alt ? `<div style="position:absolute;left:110px;top:300px;width:560px"><div class="mono" style="color:var(--dim);font-size:22px;margin-bottom:18px">&gt; jetdiff</div>
+      <div class="h1" style="font-size:76px">${TAG[c.tag]}</div><div style="font-size:22px;color:var(--dim);margin-top:22px;line-height:1.45">${SUB}</div></div>` : ''}`,
+
+  // 2: the photograph as the scene, jetdiff's window floating over it
+  scene: (c) => `${photo(c.p, c.t)}
+    <div class="ph" style="background:${c.theme === 'dark' ? 'linear-gradient(180deg,rgba(8,10,14,.55),rgba(8,10,14,0) 45%)' : 'linear-gradient(180deg,rgba(255,255,255,.9),rgba(255,255,255,.2) 45%,rgba(255,255,255,0))'}"></div>
+    ${brand(96, 80)}
+    <img src="hero.webp" class="win" style="left:${c.alt ? 210 : 330}px;top:${c.alt ? 260 : 290}px;width:1180px;transform:perspective(2400px) rotateY(${c.alt ? 0 : -14}deg) rotateX(${c.alt ? 18 : 6}deg);transform-origin:50% 0">`,
+
+  // 3: duotone, the headline large
+  poster: (c) => `${photo(c.p, c.t)}
+    <div class="ph" style="background:linear-gradient(${c.alt ? '90deg' : '0deg'},${c.theme === 'dark' ? 'rgba(10,13,18,.85),rgba(10,13,18,0) 60%' : 'rgba(255,255,255,.88),rgba(255,255,255,0) 60%'})"></div>
+    <div style="position:absolute;left:110px;${c.alt ? 'top:250px' : 'bottom:110px'};width:900px"><div class="mono" style="color:var(--dim);font-size:24px;margin-bottom:18px">&gt; jetdiff</div>
+      <div class="h1" style="font-size:96px">${TAG[c.tag]}</div></div>
+    <img src="icon.svg" width="84" height="84" style="position:absolute;right:110px;top:100px">`,
+
+  // 4: the photograph inside an app window, a diff of bars over it
+  window: (c) => `<div class="ph" style="background:radial-gradient(110% 90% at 50% 0%,var(--bg1),var(--bg0))"></div>
+    <div class="win" style="left:200px;top:110px;width:1200px;height:700px;background:var(--pane)">
+      <div style="height:44px;display:flex;align-items:center;gap:9px;padding-left:18px;background:var(--pane2)">${['#ff5f57', '#febc2e', '#28c840'].map((x) => `<i style="width:13px;height:13px;border-radius:50%;background:${x}"></i>`).join('')}
+        <span class="mono" style="margin-left:18px;font-size:15px;color:var(--dim)">jetdiff — sky.diff</span></div>
+      <div style="position:absolute;inset:44px 0 0 0">${photo(c.p, c.t)}</div>
+      <svg style="position:absolute;inset:44px 0 0 0" width="1200" height="656">
+        ${[90, 140, 190, 400, 450, 560].map((y, i) => `<rect x="60" y="${y}" width="${[300, 180, 380, 260, 220, 300][i]}" height="14" rx="7" fill="#fff" opacity=".55"/><rect x="${640}" y="${y + (i > 2 ? 40 : 0)}" width="${[340, 200, 260, 300, 160, 240][i]}" height="14" rx="7" fill="#fff" opacity=".55"/>`).join('')}
+        <path d="M0 250H420C520 250 540 330 640 340H1200V420H640C540 420 520 330 420 330H0Z" fill="${c.alt ? '#117BEC' : '#F98222'}" opacity=".55" style="mix-blend-mode:screen"/>
+      </svg></div>
+    ${brand(200, 840 - 20, false).replace('top:820px', 'top:826px')}`,
+
+  // 5: a split, the diff's curve as the photograph's edge
+  split: (c) => `<div class="ph" style="background:var(--bg0)"></div>
+    <svg class="ph" viewBox="0 0 1600 900"><defs><clipPath id="cl"><path d="${c.alt ? 'M700 0H1600V900H900C820 900 820 450 760 380C700 310 700 0 700 0Z' : 'M760 0H1600V900H760C860 640 640 300 760 0Z'}"/></clipPath></defs>
+      <image href="p${c.p}.jpg" width="1600" height="900" preserveAspectRatio="xMidYMid slice" clip-path="url(#cl)" style="filter:${filt(c.t)}"/></svg>
+    ${brand(110, 96, false)}
+    <div style="position:absolute;left:110px;top:330px;width:560px"><div class="h1" style="font-size:72px">${TAG[c.tag]}</div>
+      <div style="font-size:22px;color:var(--dim);margin-top:24px;line-height:1.45">${SUB}</div></div>`,
+
+  // 6: two panes as windows onto the photograph, the ribbon between them in the brand's colours
+  panes: (c) => `<div class="ph" style="background:radial-gradient(100% 80% at 50% 20%,var(--bg1),var(--bg0))"></div>
+    <svg class="ph" viewBox="0 0 1600 900"><defs>
+      <clipPath id="pa"><rect x="170" y="130" width="560" height="640" rx="44"/><rect x="870" y="130" width="560" height="640" rx="44"/></clipPath>
+      <linearGradient id="rb" x1="0" x2="1"><stop offset="0" stop-color="#FFAC53"/><stop offset="1" stop-color="#117BEC"/></linearGradient>
+      <filter id="sh"><feDropShadow dx="0" dy="20" stdDeviation="26" flood-color="#000" flood-opacity="${c.theme === 'dark' ? .55 : .16}"/></filter></defs>
+      <g filter="url(#sh)"><rect x="170" y="130" width="560" height="640" rx="44" fill="var(--pane)"/><rect x="870" y="130" width="560" height="640" rx="44" fill="var(--pane)"/></g>
+      <image href="p${c.p}.jpg" x="${c.alt ? -100 : 0}" width="${c.alt ? 1800 : 1600}" height="900" preserveAspectRatio="xMidYMid slice" clip-path="url(#pa)" style="filter:${filt(c.t)}"/>
+      <path d="M730 ${c.alt ? 330 : 420}C800 ${c.alt ? 330 : 420} 800 ${c.alt ? 470 : 380} 870 ${c.alt ? 470 : 380}V${c.alt ? 560 : 500}C800 ${c.alt ? 560 : 500} 800 ${c.alt ? 430 : 520} 730 ${c.alt ? 430 : 520}Z" fill="url(#rb)"/>
+    </svg>`,
+
+  // 7: the photograph showing only through code lines
+  lines: (c) => {
+    let bars = '', y = 92
+    for (let r = 0; r < 16; r++, y += 46) {
+      const seed = Math.sin(r * 12.9 + c.p) * 43758.5453, f = seed - Math.floor(seed)
+      const ind = [0, 40, 80][Math.floor(f * 3)], w = 220 + (f * 997 % 1) * 420
+      bars += `<rect x="${130 + ind}" y="${y}" width="${w}" height="22" rx="11"/><rect x="${870 + [0, 40, 80][(r + 1) % 3]}" y="${y}" width="${200 + ((f * 7919) % 1) * 440}" height="22" rx="11"/>`
+    }
+    return `<div class="ph" style="background:var(--bg0)"></div>
+    <svg class="ph" viewBox="0 0 1600 900"><defs><clipPath id="ln">${bars}<path d="M740 ${c.alt ? 280 : 380}C800 ${c.alt ? 280 : 380} 800 480 860 480V560C800 560 800 ${c.alt ? 360 : 460} 740 ${c.alt ? 360 : 460}Z"/></clipPath></defs>
+      <image href="p${c.p}.jpg" width="1600" height="900" preserveAspectRatio="xMidYMid slice" clip-path="url(#ln)" style="filter:${filt(c.t)}${c.theme === 'light' ? ' contrast(1.5) saturate(1.6) brightness(.85)' : ''}"/></svg>
+    <div style="position:absolute;left:795px;top:60px;bottom:60px;width:10px;border-left:1px solid var(--line);opacity:.5"></div>`
+  },
+
+  // 8: the photograph blurred into a gradient, a glass card with the name
+  glass: (c) => `${photo(c.p, 'blur')}
+    <div class="ph" style="background:${c.theme === 'dark' ? 'rgba(10,13,18,.25)' : 'rgba(255,255,255,.2)'}"></div>
+    <div style="position:absolute;left:${c.alt ? 110 : 400}px;top:${c.alt ? 200 : 230}px;width:800px;padding:56px 60px;border-radius:28px;background:${c.theme === 'dark' ? 'rgba(20,26,36,.45)' : 'rgba(255,255,255,.55)'};
+      backdrop-filter:blur(30px);box-shadow:0 30px 90px rgba(0,0,0,.25), inset 0 0 0 1px rgba(255,255,255,.2)">
+      <div style="display:flex;align-items:center;gap:16px">${ICON}<b style="font-size:30px">jetdiff</b></div>
+      <div class="h1" style="font-size:64px;margin-top:34px">${TAG[c.tag]}</div>
+      <div style="font-size:21px;color:var(--dim);margin-top:20px;line-height:1.45">${SUB}</div></div>`,
+
+  // 9: a mosaic of panes, each a crop of the photograph, as a file tree's diffs
+  mosaic: (c) => {
+    const cells = [[110, 110, 420, 300], [550, 110, 470, 300], [1040, 110, 450, 300], [110, 430, 300, 360], [430, 430, 590, 360], [1040, 430, 450, 360]]
+    return `<div class="ph" style="background:var(--bg0)"></div>
+    <svg class="ph" viewBox="0 0 1600 900"><defs><clipPath id="mo">${cells.map(([x, y, w, h]) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="24"/>`).join('')}</clipPath></defs>
+      <image href="p${c.p}.jpg" width="1600" height="900" preserveAspectRatio="xMidYMid slice" clip-path="url(#mo)" style="filter:${filt(c.t)}"/></svg>
+    <div style="position:absolute;left:${cells[4][0] + 50}px;top:${cells[4][1] + 210}px;display:flex;align-items:center;gap:16px;color:#fff;text-shadow:0 2px 20px rgba(0,0,0,.4)">${ICON}<b style="font-size:40px">jetdiff</b></div>`
+  },
+
+  // 10: the icon, large, glowing on the photograph, as a splash
+  splash: (c) => `${photo(c.p, c.t, c.theme === 'dark' ? 'opacity:.75' : 'opacity:.9')}
+    <div class="ph" style="background:radial-gradient(40% 50% at 50% 46%,${c.theme === 'dark' ? 'rgba(10,13,18,0),rgba(10,13,18,.75)' : 'rgba(255,255,255,0),rgba(255,255,255,.7)'})"></div>
+    <img src="icon.svg" width="200" height="200" style="position:absolute;left:700px;top:230px;filter:drop-shadow(0 30px 60px rgba(0,0,0,.45))">
+    <div style="position:absolute;left:0;right:0;top:470px;text-align:center"><div style="font-size:64px;font-weight:600;letter-spacing:-.02em">jetdiff</div>
+      <div class="mono" style="font-size:22px;color:var(--dim);margin-top:12px">// ${TAG[c.tag].toLowerCase().replace(/\.$/, '')}</div></div>`,
+}
+
+// 100: each layout in ten variations of photograph, treatment, theme and tagline
+const DARK = [0, 1, 2, 3, 4, 5], LIGHT = [6, 7, 8, 9, 10, 11, 12]
+const TREAT = {dark: ['none', 'brand', 'none', 'blue', 'none', 'orange', 'none', 'brand', 'none', 'mono'], light: ['none', 'light', 'none', 'soft', 'none', 'light', 'none', 'mono', 'none', 'light']}
+const configs = []
+Object.keys(L).forEach((layout, li) => {
+  for (let v = 0; v < 10; v++) {
+    const theme = v % 2 ? 'light' : 'dark'
+    const pool = theme === 'dark' ? DARK : LIGHT
+    configs.push({layout, theme, p: pool[(li * 3 + v) % pool.length], t: TREAT[theme][(li + v) % 10], tag: (li + v) % 4, alt: v % 4 >= 2})
+  }
+})
+const n = +location.hash.slice(1)
+const c = configs[n]
+document.getElementById('out').innerHTML = `<div class="art ${c.theme}">${L[c.layout](c)}</div>`
+window.CONFIG = c
+</script>
