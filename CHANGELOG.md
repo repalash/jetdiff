@@ -3,6 +3,22 @@
 What changed in each version of jetdiff deployed to [jetdiff.com](https://jetdiff.com). The version is
 `package.json`'s; a new feature raises the minor number, a fix the patch number (0.x while jetdiff is young).
 
+## 0.2.0 — 2026-12-01
+
+**Start page**
+- A new start page, laid out as IntelliJ's Welcome screen: a sidebar with jetdiff's name, its version and a link to
+  this changelog, the tabs Projects, Customize and Learn, and Sign in with GitHub at its foot.
+- Projects lists what you opened before, your open pull requests (signed in) and what is saved for offline, each with
+  a colored badge as IntelliJ's recent projects, under a search field: type to filter, ↓ and Enter to open.
+- A recent's menu (right-click or ⋮): Open in New Tab, Copy Link, Remove from Recent (Alt+Delete), with Undo.
+- A first visit gets a short welcome: an illustration, the link field, examples, Open Folder… and Compare Folders…,
+  and a screenshot of jetdiff at its foot.
+- Customize sets the theme and the editor keys, and holds Download for Offline and Import Offline Pack; Learn has the
+  examples, the main keys and the line for your AI agent.
+- One set of buttons across the page: a main action, a plain button, and links for the rest.
+- On a phone the sidebar becomes a row of tabs over the page.
+- While the app starts, a plain splash: a `> jetdiff` prompt with a blinking cursor, light in a light theme.
+
 ## 0.1.0 — 2026-12-01
 
 The first versioned release: what jetdiff does today.
