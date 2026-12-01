@@ -1120,6 +1120,12 @@ async function route(force = false) {
  * (`kind` 'repo'), its default branch.
  */
 async function openSpec(target) {
+    // GitHub is asked which branch the link names before anything opens: the wait shows where the user is
+    const finding = target.kind === 'repo' ? `Finding ${repoName(target)}'s default branch on GitHub…` : `Finding the branch of ${target.spec} in ${repoName(target)} on GitHub…`
+    const splash = $('#splash-status')
+    if (!$('#app').hidden) setLoading(true)
+    else if (!$('#landing').hidden) toast(finding, 'info', 4000)
+    else if (splash) splash.textContent = finding
     let r
     try {
         r = target.kind === 'repo' ? {branch: (await getRepo(target.owner, target.repo)).default_branch}

@@ -3,6 +3,12 @@
 What changed in each version of jetdiff deployed to [jetdiff.com](https://jetdiff.com). The version is
 `package.json`'s; a new feature raises the minor number, a fix the patch number (0.x while jetdiff is young).
 
+## 0.2.4 — 2026-12-01
+
+- A link to a file, a folder or a repository (`…/blob/…`, `…/tree/…`, `owner/repo`) no longer sits on a blank-looking
+  splash while GitHub is slow to say which branch it names: the splash says what it is waiting for (in the app, the
+  loading bar runs; on the start page, a message says it).
+
 ## 0.2.3 — 2026-12-01
 
 - The start page's picture is a painting of the sky in place of the illustration: Eugène Boudin's *Seascape with Open

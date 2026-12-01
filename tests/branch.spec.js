@@ -121,6 +121,19 @@ test('a GitHub tree or blob path opens the branch it names, the longest that mat
     await expect(page.locator('#land-error')).toContainText('repalash/threepipe has no branch that v0.6.0/src starts with')
 })
 
+test('while GitHub is asked which branch a link names, the splash says so, and the branch opens once it answers', async ({page, context}) => {
+    fakeBranch(page.github, {branches: [BRANCH]})
+    let release
+    const held = new Promise((r) => { release = r })
+    await context.route('https://api.github.com/repos/repalash/threepipe/git/matching-refs/**', async (route) => { await held; await route.fallback() })
+    await page.goto(`./repalash/threepipe/blob/${BRANCH}/src/viewer/Viewer.ts`)
+    await expect(page.locator('#splash-status')).toHaveText(`Finding the branch of ${BRANCH}/src/viewer/Viewer.ts in repalash/threepipe on GitHub…`)
+    await expect(page.locator('.splash')).toBeVisible()
+    release()
+    await expect(page.locator('#view-file .view-lines')).toContainText('export class Viewer {}')
+    await expect(page.locator('.splash')).toBeHidden()
+})
+
 test('a repository\'s own link, or owner/repo on the start page, opens its default branch', async ({page}) => {
     fakeBranch(page.github, {name: 'dev'})
     await page.goto('./repalash/threepipe')
