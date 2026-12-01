@@ -298,9 +298,21 @@ const errorText = (e) => e.detail ? `${e.message} (${e.detail})` : e.message
  */
 const failureHtml = (title, e, retry = true) => `${title}<div class="small">${esc(e.message)}</div>
     ${e.detail ? `<div class="dim small err-detail">${esc(e.detail)}</div>` : ''}
-    ${retry || e.action ? `<div class="err-actions">${e.action && /^https:\/\/github\.com\//.test(e.action.href)
-        ? `<a class="btn btn-small btn-primary" href="${esc(e.action.href)}" target="_blank" rel="noopener">${icons.github} ${esc(e.action.label)}</a>` : ''}${retry
+    ${retry || e.action ? `<div class="err-actions">${actionHtml(e.action)}${retry
         ? `<button type="button" class="btn btn-small retry">${typeof retry === 'string' ? retry : `${icons.refresh} Retry`}</button>` : ''}</div>` : ''}`
+
+/** An error's fix as a button (GitHubError's `action`): a GitHub page, Sign in with GitHub, or the token dialog. */
+function actionHtml(action) {
+    if (!action) return ''
+    if (action.signIn || action.token) return `<button type="button" class="btn btn-small btn-primary err-fix" data-fix="${action.signIn ? 'signin' : 'token'}">${action.signIn ? icons.github : icons.lock} ${esc(action.label)}</button>`
+    return /^https:\/\/github\.com\//.test(action.href || '') ? `<a class="btn btn-small btn-primary" href="${esc(action.href)}" target="_blank" rel="noopener">${icons.github} ${esc(action.label)}</a>` : ''
+}
+// wherever an error shows its fix
+document.addEventListener('click', (e) => {
+    const fix = e.target.closest?.('.err-fix')?.dataset.fix
+    if (fix === 'signin') signIn()
+    else if (fix === 'token') tokenDialog()
+})
 
 /** Makes the Retry button in `el` run `fn`. */
 function onRetry(el, fn) {

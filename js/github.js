@@ -89,7 +89,8 @@ export class GitHubError extends Error {
     /**
      * `message` in plain words; `detail`: what GitHub (or the browser) said, as it said it. `retryAt`: when GitHub's rate
      * limit allows the request again (ms since the epoch), if it said. `stalled`: no answer came in time (STALL_MS);
-     * `network`: GitHub could not be reached. `action`: what fixes it, {label, href}.
+     * `network`: GitHub could not be reached. `action`: what fixes it, {label} with `href` (a page of GitHub's), or
+     * `signIn` (Sign in with GitHub) or `token` (the token dialog).
      */
     constructor(message, status, {detail = '', retryAt = 0, stalled = false, network = false, action = null} = {}) {
         super(message)
@@ -410,7 +411,10 @@ async function request(path, {accept = 'application/vnd.github+json', method = '
         const app = !limited && signedIn() && (res.status === 403 || res.status === 404) && (await authConfig())?.appSlug
         const hint = app && await installHint(url, app)
         if (hint) message = hint.message
-        throw new GitHubError(message, res.status, {detail, retryAt, action: hint?.action})
+        // with no token, what GitHub does not show may be private: the way in is offered, not only named
+        const ask = !limited && !token && (res.status === 403 || res.status === 404)
+            && ((await authConfig())?.appSlug ? {label: 'Sign in with GitHub', signIn: true} : {label: 'Add a GitHub token', token: true})
+        throw new GitHubError(message, res.status, {detail, retryAt, action: hint?.action || ask || null})
     }
     return res
 }

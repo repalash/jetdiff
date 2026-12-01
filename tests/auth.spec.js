@@ -138,3 +138,20 @@ test('signed in, a repository GitHub does not show says whether jetdiff is insta
     await expect(page.locator('#land-error')).toContainText('jetdiff is installed on acme, but not given acme/secret')
     await expect(page.locator('#land-error a.btn')).toHaveAttribute('href', 'https://github.com/organizations/acme/settings/installations/8')
 })
+
+test('not signed in, a pull request GitHub does not show offers Sign in with GitHub, or a token where the site has no sign-in', async ({page, context}) => {
+    page.github.handle(({path}) => { if (path.startsWith('/repos/acme/secret/')) return {status: 404, body: {message: 'Not Found'}} })
+    await page.goto('./?pr=acme/secret/5')
+    await expect(page.locator('#land-error .err-fix')).toHaveText('Add a GitHub token')
+    await page.locator('#land-error .err-fix').click()
+    await expect(page.locator('#dialog')).toBeVisible()
+    await page.keyboard.press('Escape')
+
+    await context.route('**/auth/config', (r) => r.fulfill({json: {clientId: 'cid', appSlug: 'jetdiff-com'}}))
+    let login = null
+    await context.route('**/auth/login?*', (r) => { login = new URL(r.request().url()).searchParams.get('return'); r.fulfill({status: 204}) })
+    await page.goto('./?pr=acme/secret/6')
+    await expect(page.locator('#land-error .err-fix')).toHaveText('Sign in with GitHub')
+    await page.locator('#land-error .err-fix').click()
+    await expect.poll(() => login).toBe('/?pr=acme/secret/6')
+})

@@ -4,6 +4,8 @@
 
 <p align="center">Code changes in an IDE-style side-by-side diff, on any device, online or offline.</p>
 
+<p align="center"><a href="https://jetdiff.com">jetdiff.com</a> · <a href="CHANGELOG.md">Changelog</a></p>
+
 ![A threepipe pull request in jetdiff](docs/hero.webp)
 
 jetdiff opens a GitHub pull request, a commit or a compare the way an IDE's diff shows it: a tree of the changed

@@ -46,6 +46,7 @@ they are, and the build only copies them, with the libraries from `node_modules`
 | `tests/` | Playwright tests; `tests/fixture/` is a recorded pull request (repalash/threepipe#193); local folders (`folder.spec.js`) are folders of the Origin Private File System, handed out by a stubbed `showDirectoryPicker`; `apply.spec.js` is the arrows and keys in a pull request and a branch; `collapse.spec.js` the folds of unchanged lines |
 | `docs/` | the README screenshots |
 | `.github/` | CI (tests, then deploy from `main`), Dependabot's weekly updates, and `vendor.yml`, which runs `npm run vendor` on Dependabot's pull requests |
+| `CHANGELOG.md` | what each deployed version changed (the version is `package.json`'s) |
 | `issues/open`, `issues/closed` | the backlog: one file per issue |
 
 ## Commands
@@ -73,6 +74,9 @@ they are, and the build only copies them, with the libraries from `node_modules`
 - Every bug or idea found and not fixed goes into `issues/open` as its own file.
 - Keep the README and the issue files true when the code changes.
 - Git: commit directly to `main`; no pull requests or branches unless asked.
+- Every push to `main` deploys: one that changes what the site does raises `package.json`'s version (`npm version
+  <x.y.z> --no-git-tag-version`: a feature the minor number, a fix the patch number) and adds the version's entry, with
+  the date, at the top of `CHANGELOG.md`, in plain words for the people who use jetdiff.
 - New files the site serves go into `FILES` in `tools/site.mjs` (and `build.watch_dir` in `wrangler.jsonc`) and, for
   offline use, its `SHELL_FILES`, at the URL the asset server answers with no redirect (`./` for index.html). A new library
   goes into `package.json` at an exact version, and into `MODULES` (or `PREFIXES`) in `tools/site.mjs`; then `npm run
