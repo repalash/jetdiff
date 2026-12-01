@@ -463,6 +463,8 @@ a.btn { text-decoration: none; }
 .land-empty { display: flex; flex-direction: column; align-items: center; max-width: 720px; margin: 0 auto; padding: clamp(24px, 5vh, 48px) 24px 40px; text-align: center; }
 /* the welcome's picture, framed as a card: a light picture is not left bare on a dark page */
 .land-art { display: block; width: min(100%, 380px); height: auto; margin-bottom: 28px; border-radius: 12px; border: 1px solid var(--border2); background: var(--bg); }
+/* the illustration of the theme's kind: a lazy image hidden by display: none is not loaded */
+:root[data-theme="dark"] .art-light, :root:not([data-theme="dark"]) .art-dark { display: none; }
 .land-welcome { margin: 0 0 21px; font-size: 26px; font-weight: 600; color: var(--fg-strong); letter-spacing: -.01em; }
 .land-help { color: var(--fg-dim); margin-bottom: 7px !important; }
 .land-empty .land-form { align-self: stretch; margin-top: 20px; }

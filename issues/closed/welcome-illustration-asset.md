@@ -12,3 +12,5 @@ border and rounded corners) so its light sky is not bare against the page. A dar
 `<picture>` with a source per theme (the page's `data-theme`, set by `applyThemeCss`, is not a media query: the source
 would be switched from it). Replace the file to swap it in: the build serves and the service worker keeps
 `docs/welcome.webp` (tools/site.mjs).
+
+Done (0.2.2): the owner's illustration at 1672×941 in a light and a dark version, served at 1200×675 as `docs/welcome-light.webp` and `docs/welcome-dark.webp`; the start page shows the one of the theme's kind (`data-theme`), the other not loaded.

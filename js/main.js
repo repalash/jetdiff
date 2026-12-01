@@ -575,10 +575,14 @@ const exampleHtml = ([pr, lang], withLang) => {
     return `<a class="land-example" href="${esc(prHref({owner, repo}, number))}" title="${esc(lang)}">${esc(prKey({owner, repo}, number))}${withLang ? ` <span class="dim">${esc(lang)}</span>` : ''}</a>`
 }
 
+/** The welcome illustration, in the version for the theme's kind (style.css shows the one; the other is not loaded). */
+const artHtml = () => ['light', 'dark'].map((kind) =>
+    `<img class="land-art art-${kind}" src="./docs/welcome-${kind}.webp" alt="" width="1200" height="675" loading="lazy">`).join('')
+
 /** The Projects tab of a first visit: what jetdiff is, its three ways in, and how it looks. */
 const emptyProjectsHtml = () => `
     <div class="land-empty">
-        <img class="land-art" src="./docs/welcome.webp" alt="" width="514" height="304" loading="lazy">
+        ${artHtml()}
         <h2 class="land-welcome">Welcome to jetdiff</h2>
         <p class="land-help">Review GitHub pull requests, commits and branches in an IDE-style side-by-side diff.</p>
         <p class="land-help">Or open a folder of this device to edit it, or compare and merge two. Online or offline.</p>
@@ -602,7 +606,7 @@ const emptyProjectsHtml = () => `
  */
 const aboutHtml = () => `
     <aside class="land-about" aria-labelledby="land-about-title">
-        <img class="land-art" src="./docs/welcome.webp" alt="" width="514" height="304" loading="lazy">
+        ${artHtml()}
         <h2 class="land-about-title" id="land-about-title">Code changes in an IDE-style side-by-side diff</h2>
         <p class="land-help">GitHub pull requests, commits, compares, branches and whole repositories: a tree of the changes,
         whole files with highlighting, the commits and the conversation, and edits committed back.</p>
