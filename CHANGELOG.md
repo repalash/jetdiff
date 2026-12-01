@@ -3,6 +3,10 @@
 What changed in each version of jetdiff deployed to [jetdiff.com](https://jetdiff.com). The version is
 `package.json`'s; a new feature raises the minor number, a fix the patch number (0.x while jetdiff is young).
 
+## 0.2.5 — 2026-12-01
+
+- The start page's "Finding … on GitHub" message goes as soon as the branch is found, not seconds after it opened.
+
 ## 0.2.4 — 2026-12-01
 
 - A link to a file, a folder or a repository (`…/blob/…`, `…/tree/…`, `owner/repo`) no longer sits on a blank-looking

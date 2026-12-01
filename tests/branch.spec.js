@@ -134,6 +134,15 @@ test('while GitHub is asked which branch a link names, the splash says so, and t
     await expect(page.locator('.splash')).toBeHidden()
 })
 
+test('from the start page, the message that the branch is being found goes once the branch opens', async ({page}) => {
+    fakeBranch(page.github, {branches: [BRANCH]})
+    await page.goto('./')
+    await page.locator('#open-input').fill(`https://github.com/repalash/threepipe/blob/${BRANCH}/package.json`)
+    await page.locator('#open-input').press('Enter')
+    await expect(page.locator('#view-file .view-lines')).toContainText('"name": "threepipe"')
+    await expect(page.locator('#toasts')).not.toContainText('Finding the branch')
+})
+
 test('a repository\'s own link, or owner/repo on the start page, opens its default branch', async ({page}) => {
     fakeBranch(page.github, {name: 'dev'})
     await page.goto('./repalash/threepipe')

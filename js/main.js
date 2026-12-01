@@ -168,8 +168,10 @@ function toast(message, kind = 'info', ms = 4000, action = null) {
         b.onclick = () => { el.remove(); action.run() }
         el.appendChild(b)
     }
-    setTimeout(() => el.classList.add('out'), ms)
-    setTimeout(() => el.remove(), ms + 400)
+    const close = () => { el.classList.add('out'); setTimeout(() => el.remove(), 400) }
+    setTimeout(close, ms)
+    // what closes it early (what it waited for came)
+    return close
 }
 
 /**
@@ -1124,13 +1126,14 @@ async function openSpec(target) {
     const finding = target.kind === 'repo' ? `Finding ${repoName(target)}'s default branch on GitHub…` : `Finding the branch of ${target.spec} in ${repoName(target)} on GitHub…`
     const splash = $('#splash-status')
     if (!$('#app').hidden) setLoading(true)
-    else if (!$('#landing').hidden) toast(finding, 'info', 4000)
-    else if (splash) splash.textContent = finding
+    const closeFinding = !$('#landing').hidden ? toast(finding, 'info', 30000) : null
+    if ($('#app').hidden && $('#landing').hidden && splash) splash.textContent = finding
     let r
     try {
         r = target.kind === 'repo' ? {branch: (await getRepo(target.owner, target.repo)).default_branch}
             : await resolveBranchSpec(target.owner, target.repo, target.spec)
     } catch (e) {
+        closeFinding?.()
         // a sign-in's own reason (installHint) says more
         if (target.kind === 'repo' && e.status === 404 && !e.action) {
             return showLanding({title: `Could not open ${repoName(target)}`, message: `GitHub has no repository ${repoName(target)}, or it is private${
@@ -1138,6 +1141,7 @@ async function openSpec(target) {
         }
         return showLanding({title: `Could not open ${labelForTarget(target)}`, message: e.message || String(e), detail: e.detail, action: e.action}, () => route(true))
     }
+    closeFinding?.()
     if (!r) {
         return showLanding({title: 'This link opens nothing', message: `${repoName(target)} has no branch that ${target.spec} starts with: `
             + `jetdiff opens a branch from a GitHub ${target.kind} link (not a tag or a commit yet)`})
