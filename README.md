@@ -60,6 +60,21 @@ gets a message saying so.
 
 ## Use
 
+The start page is IntelliJ's Welcome screen: a sidebar with the name, the version (and a link to the changelog), the
+tabs and, at its foot, Sign in with GitHub or the token. **Projects** has the link field with Open, Open Folder…,
+Compare Folders… and More Actions (Download for Offline, Import Offline Pack, the token), over a search field and the
+lists IntelliJ shows as its recent projects, each with a colored badge: Recent (the pull requests, branches and
+repositories opened here; a right-click, the ⋮ or the menu key offers Open in New Tab, Copy Link and Remove from Recent,
+also ⌥⌫/Alt+Delete, with Undo), Your open pull requests (signed in), Available offline, and a snapshot's repositories.
+The search filters them as you type; ↓ goes into the list, ↑↓ move, Enter opens. A first visit, with nothing to list,
+gets a welcome instead: an illustration, what jetdiff is, the link field, examples, Open Folder… and Compare Folders…,
+and at its foot a screenshot.
+**Customize** sets the theme and the editors' keymap, and has the offline downloads and packs; **Learn** has the
+examples, the main keys, the line for an AI agent's instructions with Copy, and links. On a phone the sidebar folds into
+a row of tabs over the page. Until the app's first view shows, the page shows a splash, as IntelliJ does while it
+starts: a prompt, `> jetdiff`, with a blinking cursor (still where the system asks for less motion), light in a light
+theme.
+
 Open `?pr=owner/repo/123`, or paste any GitHub link on the start page: a repository, a branch or folder, a file, a pull
 request, a commit or a compare (`owner/repo` and `owner/repo#123` too). Typing there, Tab (or →) takes the completion
 shown, as a browser's address bar does: `https://github.com/`, then the repositories opened before. Links keep their
@@ -168,7 +183,7 @@ own, read-only, with a link to it on GitHub; Back returns.
 ### Links from AI agents
 
 To let an agent (Claude Code, Codex and others) link pull requests through jetdiff where that helps, add this line to
-its instructions file (`CLAUDE.md`, `AGENTS.md`); the start page has it with a Copy button:
+its instructions file (`CLAUDE.md`, `AGENTS.md`); the start page's Learn tab has it with a Copy button:
 
 > When it helps the reader, link GitHub pull requests, commits and compares through jetdiff instead: the same URL with
 > `github.com` replaced by `jetdiff.com` (for example https://jetdiff.com/owner/repo/pull/123), which opens it in an
@@ -284,7 +299,7 @@ files as a .zip) or deleted, with Undo.
 ### Offline
 
 Once loaded, the app opens with no network, and every pull request opened before shows from the saved copy. To get a
-whole repository ready, use *Download for offline* (settings → Offline): it saves each open pull request with its
+whole repository ready, use *Download for offline* (settings → Offline, or the start page's Customize): it saves each open pull request with its
 commits, file contents and conversation. Only the pull requests saved whole are listed as available offline: a full
 storage stops the download and says so. Edits and Viewed marks made offline stay on the device. Saved data belongs
 to the address the app was opened from.
@@ -296,7 +311,7 @@ started with until it reloads, and says *jetdiff updated · Reload* once the new
 
 A snapshot is a set of recorded GitHub responses, for trying the app without a token or sharing a read-only copy.
 Locally, recorded data opens from offline packs (.zip): record every open pull request of some repositories, make
-packs of them, and import those on the page (drop them on it, or *Import offline pack* on the start page or in the
+packs of them, and import those on the page (drop them on it, or *Import Offline Pack* on the start page (Customize, or More Actions) or in the
 Offline dialog):
 
 ```sh

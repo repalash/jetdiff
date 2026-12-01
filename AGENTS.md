@@ -24,7 +24,7 @@ they are, and the build only copies them, with the libraries from `node_modules`
 
 | Path | What |
 | --- | --- |
-| `js/main.js` | the app: start page, toolbar, panels, settings, edits and commits, branches (the branch popup, New Branch, New File), local folders (their views, saving, Compare with Folder: both sides edited, the list's copy and delete), applying a difference (the arrows' and the keys' targets), offline UI |
+| `js/main.js` | the app: start page (IntelliJ's Welcome screen: Projects, Customize, Learn), toolbar, panels, settings, edits and commits, branches (the branch popup, New Branch, New File), local folders (their views, saving, Compare with Folder: both sides edited, the list's copy and delete), applying a difference (the arrows' and the keys' targets), offline UI |
 | `js/github.js` | GitHub API, snapshots and packs as a data source; the target URLs (`?folder=` too) |
 | `js/folder.js` | local folders as a data source: the File System Access API (read and write) or a webkitdirectory input (a read-only copy), the edits' saving, and two folders compared |
 | `js/sbs.js` | the side-by-side viewer (two editors, connectors, the apply arrows and the folds' waves in the gutter) |
@@ -41,7 +41,7 @@ they are, and the build only copies them, with the libraries from `node_modules`
 | `js/ide-themes.js`, `js/themes.js` | the themes, generated: IntelliJ's and VS Code's by `tools/ide-themes.mjs` (from their sources at pinned versions), Material Theme UI's by `tools/material-themes.mjs` (both with `tools/scheme-scopes.mjs`, IntelliJ scheme attributes to TextMate scopes); do not edit by hand |
 | `404.html`, `js/redirect.js` | turns a GitHub-style path (`/owner/repo/pull/1`) into the app's URL |
 | `worker/`, `wrangler.jsonc` | the Cloudflare Worker that serves the site (static assets in `dist/`; the libraries skip it, with their headers in `dist/_headers`), its security headers (`worker/headers.js`) and Sign in with GitHub (`worker/auth.js`) |
-| `tools/site.mjs` | what the site serves: the app's files, the libraries copied from `node_modules`, the import map, and `sw.js` with its release |
+| `tools/site.mjs` | what the site serves: the app's files, the libraries copied from `node_modules`, the import map, `sw.js` with its release, `js/version.js` with `package.json`'s version (the start page shows it), and `js/theme-boot.js` with the light themes (index.html's splash, drawn before the app runs) |
 | `tools/` | also the build, the snapshot recorder, the pack maker, the theme generator |
 | `tests/` | Playwright tests; `tests/fixture/` is a recorded pull request (repalash/threepipe#193); local folders (`folder.spec.js`) are folders of the Origin Private File System, handed out by a stubbed `showDirectoryPicker`; `apply.spec.js` is the arrows and keys in a pull request and a branch; `collapse.spec.js` the folds of unchanged lines |
 | `docs/` | the README screenshots |

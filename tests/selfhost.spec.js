@@ -77,6 +77,8 @@ test('the app loads everything from the site: only GitHub is asked for anything 
     execFileSync('python3', ['tools/make-pack.py', fileURLToPath(FIXTURE_DIR), out])
     await page.goto('./')
     const chooser = page.waitForEvent('filechooser')
+    // the Welcome screen's Customize tab
+    await page.locator('#land-tab-customize').click()
     await page.locator('#land-pack').click()
     await (await chooser).setFiles(path.join(out, 'repalash-threepipe.zip'))
     await expect(page.locator('#toasts')).toContainText('Imported 1 pull requests', {timeout: 30000})

@@ -35,6 +35,8 @@ with zipfile.ZipFile(src, 'w') as z:
 
 async function importPack(page, zip) {
     const chooser = page.waitForEvent('filechooser')
+    // the Welcome screen's Customize tab
+    await page.locator('#land-tab-customize').click()
     await page.locator('#land-pack').click()
     await (await chooser).setFiles(zip)
     await expect(page.locator('#toasts')).toContainText('Imported 1 pull requests', {timeout: 30000})
@@ -119,8 +121,8 @@ test('imported packs leave the app live online, and answer for GitHub when it ca
     await importPack(page, fixturePack())
     await page.goto('./')
     await expect(page.locator('#land-signin')).toBeVisible()
-    await expect(page.locator('.land-lists h3').first()).toContainText('Available offline')
-    await expect(page.locator('.land-list').first().locator('.li-label')).toHaveText('repalash/threepipe#193')
+    await expect(page.locator('.land-group[data-group="offline"] h3')).toContainText('Available offline')
+    await expect(page.locator('.land-group[data-group="offline"] .li-label')).toHaveText(['repalash/threepipe#193'])
     // online: a pull request the pack does not hold
     const other = fakePr(page.github, 9020, [{filename: 'a.txt', old: 'a\n', new: 'b\n'}])
     await page.goto(other.url)

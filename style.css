@@ -317,25 +317,7 @@ dialog::backdrop { background: rgba(0, 0, 0, .55); }
 .toast-error { background: #5a2a2a; }
 .toast.out { opacity: 0; }
 
-#landing { height: 100%; overflow: auto; }
-.land { max-width: 1880px; margin: 0 auto; padding: 28px 24px 40px; display: flex; flex-direction: column; gap: 14px; min-height: 100%; box-sizing: border-box; }
-.land-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.land-brand { display: flex; align-items: center; gap: 10px; text-decoration: none; }
-.land h1 { margin: 0; font-size: 22px; color: var(--fg-strong); font-weight: 600; }
-.land h3 { margin: 18px 0 2px; font-size: 13px; color: var(--fg-dim); font-weight: 500; text-transform: uppercase; letter-spacing: .04em; }
-.land-hero { display: grid; grid-template-columns: minmax(340px, clamp(440px, 30vw, 620px)) minmax(0, 1fr); gap: clamp(32px, 4vw, 80px); align-items: center; padding: max(24px, 4vh) 0 12px; flex: 1; }
-.land-main { display: flex; flex-direction: column; gap: 14px; }
-.land-pitch { font-size: clamp(26px, 1vw + 16px, 42px); line-height: 1.2; font-weight: 600; color: var(--fg-strong); letter-spacing: -.01em; }
-.land-shot img { display: block; width: 100%; height: auto; border-radius: 10px; border: 1px solid var(--border); box-shadow: 0 18px 50px rgba(0, 0, 0, .35); }
 a.btn { text-decoration: none; }
-.land-examples { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.land-examples > .small { flex-basis: 100%; }
-.land-chip { display: inline-flex; align-items: baseline; gap: 6px; padding: 4px 10px; border: 1px solid var(--border); border-radius: 999px; color: var(--fg-strong); text-decoration: none; font-size: 12.5px; }
-.land-chip span { color: var(--fg-dim); font-size: 11.5px; }
-.land-chip:hover { border-color: var(--accent); }
-.land-agent { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; }
-.land-agent-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.land-agent-line { margin: 0; font: 12px/1.5 var(--code-font); color: var(--fg); user-select: all; overflow-wrap: anywhere; }
 .tok-app { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
 .tok-app .ic { width: 14px; height: 14px; vertical-align: -2px; color: var(--accent); }
 .noscript { max-width: 680px; margin: 0 auto; padding: 48px 24px; }
@@ -364,25 +346,167 @@ a.btn { text-decoration: none; }
 .splash-brand { display: flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 600; }
 #landing:not([hidden]) ~ .splash, #app:not([hidden]) ~ .splash, #unsupported:not([hidden]) ~ .splash { display: none; }
 
-.land-lists { max-width: 680px; width: 100%; }
-.land-foot { margin-top: auto; padding-top: 28px; }
-.land-foot a { color: var(--fg); }
-@media (max-width: 900px) {
-    .land-hero { grid-template-columns: minmax(0, 1fr); gap: 28px; padding-top: 12px; }
-    .land-pitch { font-size: 24px; }
-}
-@media (max-width: 600px) {
-    /* the phone screenshot, as wide as the text above it */
-    .land-shot img { border-radius: 14px; box-shadow: 0 10px 30px rgba(0, 0, 0, .3); }
-}
+/* the start page, as IntelliJ's Welcome screen (TabbedWelcomeScreen): a sidebar on the panels' color with the name, the
+   version and the tabs, the tab shown on the editor's color, a border between */
+#landing { height: 100%; overflow: auto; }
+.land { display: grid; grid-template-columns: 224px minmax(0, 1fr); height: 100%; }
 .land p { margin: 0; }
+.land :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.land input:focus-visible, .land select:focus-visible { outline: none; }
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.land-side { display: flex; flex-direction: column; min-height: 0; overflow: auto; background: var(--bg); border-right: 1px solid var(--border); }
+/* createSmallLogo: a 28px logo, the name and under it the version */
+.land-brand { display: flex; align-items: center; gap: 10px; padding: 28px 10px 25px 16px; }
+.land-brand img { flex: none; }
+.land h1 { margin: 0; font-size: 13px; font-weight: 400; color: var(--fg-strong); line-height: 18px; }
+.land-version { font-size: 12px; color: var(--fg-dim); line-height: 16px; }
+.land-version a { color: inherit; text-decoration: none; }
+.land-version a:hover { color: var(--fg); text-decoration: underline; }
+.land-tabs { display: flex; flex-direction: column; gap: 2px; padding: 0 12px; }
+.land-tab { display: flex; align-items: center; height: 32px; padding: 0 8px; border: 0; border-radius: 4px; background: none; color: var(--fg); text-align: left; cursor: pointer; }
+.land-tab:hover { background: var(--bg-hover); }
+.land-tab[aria-selected="true"] { background: var(--bg-sel-focus); color: var(--fg-strong); }
+.land-account { margin-top: auto; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 16px; }
+.land-who { display: flex; align-items: center; gap: 6px; color: var(--fg-strong); }
+.land-wide { width: 100%; justify-content: center; }
+.land-foot { font-size: 12px; color: var(--fg-dim); }
+.land-foot a { color: var(--fg); }
+/* the third kind of button, beside .btn and .btn-primary: a link's look, for what is not a main action */
+.land-link { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none; color: var(--modified); font: inherit; text-align: left; text-decoration: none; cursor: pointer; }
+.land-link:hover { text-decoration: underline; }
+.land-link .ic { width: 12px; height: 12px; }
+.land-main { min-width: 0; overflow: auto; background: var(--ed-bg, var(--bg)); }
+.land-panel { min-height: 100%; }
+.land-hint { font-size: 12px; color: var(--fg-dim); }
+.land-row { display: flex; flex-wrap: wrap; gap: 8px; }
 .land-form { display: flex; gap: 8px; }
-.land-form input { flex: 1; height: 38px; }
-.land-form .btn { height: 38px; }
-.land-row { display: flex; gap: 8px; flex-wrap: wrap; }
-.land-row .btn { padding-left: 8px; }
-.land-error { background: color-mix(in srgb, var(--danger) 12%, var(--bg)); border: 1px solid color-mix(in srgb, var(--danger) 45%, var(--bg)); color: var(--fg-strong); padding: 10px 12px; border-radius: 8px; }
+.land-form input { flex: 1; height: 32px; background: var(--ed-bg, var(--bg2)); }
+/* IntelliJ's banners: a link that opened nothing, and recorded pull requests to download */
+.land-error, .land-snap { margin: 20px 24px 0; max-width: 912px; padding: 10px 12px; border-radius: 8px; color: var(--fg-strong); }
+.land-error { background: color-mix(in srgb, var(--danger) 12%, var(--ed-bg, var(--bg))); border: 1px solid color-mix(in srgb, var(--danger) 45%, var(--ed-bg, var(--bg))); }
 .land-error .small { margin-top: 4px; }
+.land-snap { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; background: color-mix(in srgb, var(--accent) 12%, var(--ed-bg, var(--bg))); border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--ed-bg, var(--bg))); }
+.land-snap-text { flex: 1 1 280px; }
+.land-snap .ic { display: inline-block; width: 14px; height: 14px; vertical-align: -2px; }
+#land-snap:empty { display: none; }
+/* over a first visit's welcome, in its column */
+.land-first .land-error, .land-first .land-snap { max-width: 672px; margin-left: auto; margin-right: auto; }
+/* the Projects tab with projects: the link field and the actions, a search field over the lists (ProjectsTab) */
+.land-projects { max-width: 960px; padding: 20px 24px 32px; }
+.land-head { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.land-head .land-form { flex: 1 1 320px; }
+.land-actions { display: flex; align-items: center; gap: 8px; }
+.land-actions .tb-btn { width: 32px; height: 32px; }
+.land-search { display: flex; align-items: center; gap: 8px; margin-top: 12px; padding: 0 4px 12px; border-bottom: 1px solid var(--border2); color: var(--icon-dim); }
+.land-search input { flex: 1; min-width: 0; height: 28px; border: 0; outline: 0; background: none; color: var(--fg-strong); font: inherit; }
+.land-search input::-webkit-search-cancel-button { filter: grayscale(1); }
+.land-lists { padding-top: 10px; }
+.land-nothing { padding: 16px 8px; }
+.land-group + .land-group { margin-top: 8px; }
+.land h3 { margin: 0; font-size: inherit; font-weight: inherit; }
+.land-group-head { display: flex; align-items: center; gap: 4px; width: 100%; height: 28px; padding: 0 4px; border: 0; border-radius: 4px; background: none; color: var(--fg-strong); font-weight: 600; cursor: pointer; }
+.land-group-head:hover { background: var(--bg-hover); }
+.land-group-head > .ic { width: 14px; height: 14px; color: var(--icon-dim); }
+.land-group-head span .ic { display: inline-block; width: 14px; height: 14px; vertical-align: -2px; margin-right: 2px; }
+.land-group-head .dim { font-weight: 400; }
+.land-list { margin: 0; padding: 0 0 0 18px; list-style: none; }
+/* a recent project's row (RecentProjectFilteringTree): its badge, its name and under it its path */
+.land-item { position: relative; display: flex; align-items: center; border-radius: 4px; }
+.land-item:hover, .land-item:focus-within { background: var(--popup-sel); }
+.land-open { flex: 1; min-width: 0; display: flex; align-items: flex-start; padding: 4px; color: var(--fg-strong); text-decoration: none; border-radius: 4px; }
+.land-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 4px; }
+.land-text > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.land-text > :first-child { color: var(--fg-strong); }
+.li-label { font-size: 12px; color: var(--fg-dim); }
+.li-status { font-size: 12px; color: var(--fg-dim); margin-left: 4px; }
+.land-item-more { flex: none; margin-right: 6px; visibility: hidden; color: var(--icon); }
+.land-item:hover .land-item-more, .land-item:focus-within .land-item-more { visibility: visible; }
+@media (hover: none) { .land-item-more { visibility: visible; } }
+.land-note { padding: 6px 8px; }
+/* ProjectIconPalette: AvatarIcon's two colors, the second at the bottom left, the initials in JetBrains Mono */
+.land-badge { flex: none; display: grid; place-items: center; width: 20px; height: 20px; margin: 6px 8px 0 6px; border-radius: 4px;
+    background: linear-gradient(to top right, var(--b2), var(--b1)); color: #fff; font: 600 13px/1 var(--code-font); letter-spacing: -.04em; }
+.land-badge[data-c="0"] { --b1: #ce443c; --b2: #e77e41; }
+.land-badge[data-c="1"] { --b1: #e27237; --b2: #e8a83e; }
+.land-badge[data-c="2"] { --b1: #2dbcad; --b2: #35d6a4; }
+.land-badge[data-c="3"] { --b1: #3895e1; --b2: #51c5ea; }
+.land-badge[data-c="4"] { --b1: #7b75e8; --b2: #7d99eb; }
+.land-badge[data-c="5"] { --b1: #7854ad; --b2: #897ae6; }
+.land-badge[data-c="6"] { --b1: #8f4593; --b2: #b572e3; }
+.land-badge[data-c="7"] { --b1: #c840b9; --b2: #e074ae; }
+.land-badge[data-c="8"] { --b1: #d75370; --b2: #e96fa3; }
+:root[data-theme="light"] .land-badge[data-c="0"] { --b1: #db3d3c; --b2: #ff8e42; }
+:root[data-theme="light"] .land-badge[data-c="1"] { --b1: #f57236; --b2: #fcba3f; }
+:root[data-theme="light"] .land-badge[data-c="2"] { --b1: #2bc8bb; --b2: #36ebae; }
+:root[data-theme="light"] .land-badge[data-c="3"] { --b1: #359af2; --b2: #57dbff; }
+:root[data-theme="light"] .land-badge[data-c="4"] { --b1: #8379fb; --b2: #85a8ff; }
+:root[data-theme="light"] .land-badge[data-c="5"] { --b1: #7e54b5; --b2: #9486ff; }
+:root[data-theme="light"] .land-badge[data-c="6"] { --b1: #d63cc8; --b2: #f582b9; }
+:root[data-theme="light"] .land-badge[data-c="7"] { --b1: #954294; --b2: #c87dff; }
+:root[data-theme="light"] .land-badge[data-c="8"] { --b1: #e75371; --b2: #ff78b5; }
+/* a first visit (EmptyStateProjectsPanel): "Welcome to", two lines of help and the ways in, centred */
+.land-empty { display: flex; flex-direction: column; align-items: center; max-width: 720px; margin: 0 auto; padding: clamp(24px, 5vh, 48px) 24px 40px; text-align: center; }
+/* the welcome's picture, framed as a card: a light picture is not left bare on a dark page */
+.land-art { display: block; width: min(100%, 380px); height: auto; margin-bottom: 28px; border-radius: 12px; border: 1px solid var(--border2); background: var(--bg); }
+.land-welcome { margin: 0 0 21px; font-size: 26px; font-weight: 600; color: var(--fg-strong); letter-spacing: -.01em; }
+.land-help { color: var(--fg-dim); margin-bottom: 7px !important; }
+.land-empty .land-form { align-self: stretch; margin-top: 20px; }
+.land-empty .land-form input, .land-empty .land-form .btn { height: 36px; }
+.land-empty .land-hint { margin-top: 8px; }
+.land-examples { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 8px; margin-top: 10px !important; font-size: 12px; color: var(--fg-dim); }
+.land-example { color: var(--modified); text-decoration: none; }
+.land-example:hover { text-decoration: underline; }
+.land-ways { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px 16px; margin-top: 27px; }
+.land-ways .land-link { margin-left: 4px; }
+.land-empty #land-folder-mode { max-width: 560px; margin-top: 10px; }
+.land-shot { display: block; align-self: stretch; }
+/* how jetdiff looks, at the foot of the welcome, under a line */
+.land-figure { align-self: stretch; margin: 40px 0 0; padding-top: 32px; border-top: 1px solid var(--border); }
+.land-figure figcaption { margin-top: 10px; font-size: 12px; color: var(--fg-dim); }
+.land-shot img { display: block; width: 100%; height: auto; border-radius: 8px; border: 1px solid var(--border2); box-shadow: 0 12px 40px rgba(0, 0, 0, .3); }
+/* Customize and Learn (CustomizeTabFactory): bold headers 3px over the text, a label beside each control */
+.land-customize, .land-learn { display: flex; flex-direction: column; gap: 28px; max-width: 720px; padding: 23px 30px 32px 24px; }
+.land-customize h3, .land-learn h3 { margin-bottom: 10px; font-size: 16px; font-weight: 600; color: var(--fg-strong); }
+.land-customize .land-hint, .land-learn .land-hint { margin-top: 8px; }
+.land-customize .land-row { margin-top: 12px; }
+.land-field { display: flex; align-items: center; gap: 10px; }
+.land select { height: 28px; min-width: 200px; padding: 0 8px; border: 1px solid var(--border2); border-radius: 4px; background: var(--ed-bg, var(--bg)); color: var(--fg-strong); font: inherit; }
+.land select:focus { border-color: var(--accent); }
+.land-lead { color: var(--fg); max-width: 640px; }
+.land-list-plain { display: flex; flex-direction: column; gap: 6px; }
+.land-keys { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0 0 10px; }
+.land-keys dt { font-family: var(--code-font); font-size: 12px; color: var(--fg-strong); }
+.land-keys dd { margin: 0; color: var(--fg); }
+.land-agent { display: flex; align-items: flex-start; gap: 12px; margin-top: 10px; padding: 10px 12px; border: 1px solid var(--border2); border-radius: 6px; }
+.land-agent-line { flex: 1; font: 12px/1.5 var(--code-font); color: var(--fg); user-select: all; overflow-wrap: anywhere; }
+.land-links { display: flex; flex-wrap: wrap; gap: 8px 20px; }
+.land-learn .land-shot { margin-top: 0; }
+/* a phone: the sidebar's name and tabs over the tab shown, its account under it, as a tool window's tabs */
+@media (max-width: 760px) {
+    .land { display: flex; flex-direction: column; height: auto; min-height: 100%; }
+    .land-side { display: contents; }
+    .land-brand { order: 0; padding: calc(16px + env(safe-area-inset-top)) 16px 12px; background: var(--bg); }
+    .land-tabs { order: 1; flex-direction: row; gap: 4px; padding: 0 8px; background: var(--bg); border-bottom: 1px solid var(--border); }
+    .land-tab { height: 40px; padding: 2px 10px 0; border-radius: 0; border-bottom: 2px solid transparent; }
+    .land-tab:hover { background: none; }
+    .land-tab[aria-selected="true"] { background: none; border-bottom-color: var(--accent); }
+    .land-main { order: 2; flex: 1; overflow: visible; }
+    .land-account { order: 3; margin: 0; padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); background: var(--bg); border-top: 1px solid var(--border); }
+    .land-projects { padding: 16px; }
+    .land-error, .land-snap, .land-first .land-error, .land-first .land-snap { margin: 16px 16px 0; }
+    .land-actions { flex: 1 1 100%; }
+    .land-actions .btn { flex: 1; justify-content: center; min-width: 0; padding: 0 10px; }
+    .land-actions .btn .ic { display: none; }
+    .land-list { padding-left: 0; }
+    .land-empty { padding: 28px 16px 32px; }
+    .land-welcome { font-size: 22px; margin-bottom: 14px; }
+    .land-art { width: min(100%, 240px); margin-bottom: 20px; }
+    .land-examples span[aria-hidden] { display: none; }
+    .land-examples { gap: 4px 14px; }
+    .land-customize, .land-learn { padding: 20px 16px 28px; }
+    .land-field { flex-direction: column; align-items: stretch; gap: 6px; }
+    .land-agent { flex-direction: column; }
+}
 /* what the data shown leaves out or could not read: over the view (and the Timeline) until closed */
 .notes { display: flex; flex-direction: column; flex-shrink: 0; border-bottom: 1px solid var(--border); }
 .note { display: flex; align-items: flex-start; gap: 8px; padding: 6px 6px 6px 12px; font-size: 12px; line-height: 18px; color: var(--fg-strong);
@@ -396,11 +520,6 @@ a.btn { text-decoration: none; }
 .retry { margin-top: 10px; }
 .err-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .err-actions .retry { margin-top: 0; }
-.land-list { display: flex; flex-direction: column; }
-.land-item { display: flex; flex-direction: column; gap: 1px; padding: 8px 10px; border-radius: 6px; text-decoration: none; color: var(--fg-strong); }
-.land-item:hover { background: var(--bg-hover); }
-.li-label { color: var(--modified); font-size: 12px; font-family: var(--code-font); }
-.li-title { color: var(--fg); }
 
 .only-mobile { display: none !important; }
 @media (max-width: 760px) {
@@ -785,8 +904,6 @@ dialog:has(.dlg-wide) { width: min(560px, calc(100vw - 24px)); max-width: none; 
 .off-progress { display: flex; flex-direction: column; gap: 4px; }
 .off-bar { height: 4px; border-radius: 2px; background: var(--bg-on); overflow: hidden; }
 .off-bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s; }
-.land h3 .ic { display: inline-block; width: 14px; height: 14px; vertical-align: -2px; margin-right: 4px; }
-.land-snap { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; padding: 14px; margin: 18px 0 6px; border: 1px solid var(--accent); border-radius: 8px; background: var(--accent-bg); }
 /* recorded data shown (a snapshot, or an imported pack while GitHub cannot be reached): the bar stays over the page */
 .rec-bar { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 12px; background: var(--accent-bg); color: var(--accent); font-size: 12.5px; border-bottom: 1px solid var(--border); }
 .rec-bar .ic { width: 14px; height: 14px; }
@@ -812,8 +929,6 @@ body.has-rec-bar #landing { height: calc(100% - 28px); }
 .sh-date { margin-left: auto; padding-left: 8px; flex-shrink: 0; }
 .sh-file .tn { flex-shrink: 0; max-width: 70%; color: var(--modified); }
 .sh-dir { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.land-snap .ic { display: inline-block; width: 14px; height: 14px; vertical-align: -2px; }
-.land h3 .dim { font-weight: 400; }
 @media (max-width: 760px) {
     /* the bar takes the safe area over the titlebar */
     .rec-bar { padding-top: env(safe-area-inset-top); height: calc(28px + env(safe-area-inset-top)); }
@@ -837,10 +952,6 @@ button.branch:hover, button.branch.open { background: var(--bg-hover); }
 .cmt-local .btn:disabled { opacity: .45; cursor: default; filter: none; }
 .cmt-err .btn { margin-left: 4px; color: var(--fg-strong); }
 .cmt-err > div + div { margin-top: 4px; }
-/* the start page's two ways in: GitHub, and this device's folders */
-.land-sec { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; }
-.land-sec h2 { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 12.5px; font-weight: 600; color: var(--fg-dim); text-transform: uppercase; letter-spacing: .05em; }
-.land-sec h2 .ic { width: 14px; height: 14px; }
 .tr-wait { cursor: default; font-size: 12px; }
 .tr-wait:hover { background: none; }
 .mdp-file { display: contents; }

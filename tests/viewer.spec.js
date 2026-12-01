@@ -146,7 +146,7 @@ test('a snapshot link opens recorded pull requests without a token, read-only', 
 test('the start page opens a pasted GitHub URL', async ({page}) => {
     await page.goto('./')
     await expect(page.locator('.land-brand img')).toBeVisible()
-    await expect(page.locator('.land-chip')).toHaveCount(4)
+    await expect(page.locator('#land-projects .land-example')).toHaveCount(4)
     await page.locator('#open-input').fill(`https://github.com/${PR.replace(/\/(\d+)$/, '/pull/$1')}/files`)
     await page.locator('#open-form button').click()
     await ready(page)
@@ -162,6 +162,7 @@ test('a GitHub link with the host swapped opens the same pull request', async ({
 test('the start page offers a line for an agent\'s instructions file, and copies it', async ({page, context}) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write'])
     await page.goto('./')
+    await page.locator('#land-tab-learn').click()
     await expect(page.locator('#land-agent-line')).toContainText('jetdiff.com')
     await page.locator('#land-agent-copy').click()
     await expect(page.locator('#toasts')).toContainText('Copied')

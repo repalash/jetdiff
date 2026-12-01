@@ -16,6 +16,7 @@ import {onDoubleShift, Palette} from './palette.js'
 import {installTooltips, pointTip} from './tooltip.js'
 import {caretLine, caretPoint, centredTop, changeFrom, normalizeChanges, StepOrigin} from './steps.js'
 import {onAppUpdate} from './update.js'
+import {VERSION} from './version.js'
 import {appOffline, clearOffline, downloadRepo, hasSavedData, importPack, offlineRepos, removeRepo, storageUse} from './offline.js'
 import {hiddenChanges, highlightBlocks, renderMarkdown, repoResolvers, richSource, sanitize} from './markdown.js'
 import {APPLY_LEFT, APPLY_RIGHT, BACK, DECLARATION, DEFAULT_KEYMAP, FORWARD, isAppKey, keyLabel, KEYMAPS, MAC, registerAppCommands, setKeymap, shortcut} from './keymap.js'
@@ -444,12 +445,9 @@ function labelForTarget(t) {
     return `${repoName(t)} ${t.base}${compareDots(t)}${t.head}`
 }
 
-/** `label` is HTML; `title` is text. */
-const landItem = (href, label, title) => `
-                <a class="land-item" href="${esc(href)}"><span class="li-label">${label}</span><span class="li-title">${esc(title || '')}</span></a>`
-
 const TITLE = 'jetdiff · Code changes in an IDE-style side-by-side diff'
 const REPO_URL = 'https://github.com/repalash/jetdiff'
+const CHANGELOG_URL = `${REPO_URL}/blob/main/CHANGELOG.md`
 // for the agent's instructions file (CLAUDE.md, AGENTS.md): links it writes open here too
 const AGENT_LINE = 'When it helps the reader, link GitHub pull requests, commits and compares through jetdiff instead: the same URL ' +
     'with `github.com` replaced by `jetdiff.com` (for example https://jetdiff.com/owner/repo/pull/123), which opens it in an IDE-style diff.'
@@ -460,10 +458,6 @@ const EXAMPLES = [
     ['tokio-rs/tokio/8826', 'Rust'],
 ]
 
-/**
- * The start page; `error` {title, message}: why a link's pull request, commit or compare did not open, with Retry
- * running `retry` when given.
- */
 const GITHUB = 'https://github.com/'
 
 /**
@@ -499,97 +493,417 @@ function completeLinks(input, recent) {
     })
 }
 
+// ---- The start page: IntelliJ's Welcome screen (TabbedWelcomeScreen): a sidebar with the name, the version and the
+// tabs, and the tab shown beside it; the Projects tab lists the recents (ProjectsTab), or welcomes a first visit
+// (EmptyStateProjectsPanel)
+
+const LAND_TABS = [['projects', 'Projects'], ['customize', 'Customize'], ['learn', 'Learn']]
+// the tab shown, and the groups of the Projects tab collapsed, while the page is open
+let landTab = 'projects'
+const landCollapsed = new Set()
+// what came late (the snapshot, your pull requests) fills the page it was asked for only
+let landRenders = 0
+
+/** AvatarUtils.initials, as IntelliJ letters a project's badge: "MyProject" → MP, "my-project" → MP, "threepipe" → T. */
+function initials(text) {
+    const camel = [...(text.replace(/^[^\p{L}]+/u, '').match(/^[\p{L}\p{N}]*/u)[0])]
+        .filter((c, i) => i === 0 || c !== c.toLowerCase()).slice(0, 2).join('').toUpperCase()
+    if (camel.length === 2) return camel
+    for (const sep of [' ', ',', '-', '_', '.', /[`'"]/]) {
+        const words = text.trim().split(sep).map((w) => w.replace(/[^\p{L}\p{N}]/gu, '')).filter(Boolean)
+        if (words.length >= 2) return (words[0][0] + words.at(-1)[0]).toUpperCase()
+    }
+    return camel
+}
+
+// String.hashCode, as IntelliJ picks a project's badge color from ProjectIconPalette's nine (RecentProjectIconHelper)
+const javaHash = (s) => [...Array(s.length).keys()].reduce((h, i) => (Math.imul(31, h) + s.charCodeAt(i)) | 0, 0)
+
+/** A project's colored badge: its name's initials, its color by `seed` (a repository, a folder). */
+const badgeHtml = (name, seed) => `<span class="land-badge" data-c="${Math.abs(javaHash(seed) % 9)}" aria-hidden="true">${esc(initials(name) || '?')}</span>`
+
+/**
+ * A row of the Projects tab: {href, label, title?, draft?, name, seed, recent?} (`label` the target, as owner/repo#123;
+ * `name` and `seed` its badge's; `recent` the key of a recent, which the row's menu removes).
+ */
+function landItemHtml(it) {
+    const label = `<span class="li-label">${esc(it.label)}</span>`
+    const title = it.title ? `<span class="li-title">${esc(it.title)}${it.draft ? ' <span class="li-status">draft</span>' : ''}</span>` : ''
+    return `<li class="land-item"${it.recent ? ` data-recent="${esc(it.recent)}"` : ''} data-match="${esc(`${it.label} ${it.title || ''}`.toLowerCase())}">
+        <a class="land-open" href="${esc(it.href)}">${badgeHtml(it.name, it.seed)}<span class="land-text">${title}${label}</span></a>
+        <button type="button" class="tb-btn land-item-more" tabindex="-1" aria-label="Actions for ${esc(it.label)}" aria-haspopup="menu">${icons.more}</button></li>`
+}
+
+const prItem = (r, number, title, extra = {}) => ({href: prHref(r, number), label: prKey(r, number), title, name: r.repo, seed: repoName(r), ...extra})
+
+function recentItem(r) {
+    const t = paramsToTarget(new URLSearchParams(r.key))
+    const name = t?.repo || t?.name || r.label
+    return {href: '?' + r.key, label: r.label, title: r.title, name, seed: t?.owner ? repoName(t) : name, recent: r.key}
+}
+
+/** A group of rows, as IntelliJ's recent projects groups: its name, collapsed with a click. */
+function landGroupHtml(id, name, rows, count = null) {
+    const open = !landCollapsed.has(id)
+    return `<section class="land-group" data-group="${esc(id)}">
+        <h3><button type="button" class="land-group-head" aria-expanded="${open}">${open ? icons.chevronDown : icons.chevronRight}<span>${name}</span>${count === null ? '' : ` <span class="dim">${count}</span>`}</button></h3>
+        <ul class="land-list"${open ? '' : ' hidden'}>${rows}</ul></section>`
+}
+
+const landNote = (text) => `<li class="land-note dim small">${text}</li>`
+
+/** The link field, Open, and what it opens: the Welcome screen's Get from VCS. */
+const openFormHtml = () => `
+    <form id="open-form" class="land-form">
+        <label class="sr-only" for="open-input">A GitHub link, or owner/repo</label>
+        <input id="open-input" placeholder="A GitHub link, or owner/repo" autocomplete="off" spellcheck="false" autofocus>
+        <button class="btn btn-primary" type="submit">Open</button>
+    </form>`
+
+const folderModeText = () => canWriteFolders()
+    ? 'Edits are saved to the folder as you type. You can also drop folders on this page (two to compare them). Nothing is uploaded: the browser may call it an upload, but the files stay on this device.'
+    : 'This browser opens folders read-only (it cannot write to one, as in Firefox, Safari and on iPhone): edit them here and download your edits. You can also drop folders on this page (two to compare them). Nothing is uploaded: the browser calls it an upload, but the files stay on this device.'
+
+const shotHtml = (lazy = false) => `
+    <picture class="land-shot">
+        <source media="(max-width: 600px)" srcset="./docs/phone.webp" width="1170" height="1992">
+        <img src="./docs/hero.webp" alt="A pull request in jetdiff: the changed files and a side-by-side diff" width="1920" height="1146"${lazy ? ' loading="lazy"' : ''}>
+    </picture>`
+
+const exampleHtml = ([pr, lang], withLang) => {
+    const [owner, repo, number] = pr.split('/')
+    return `<a class="land-example" href="${esc(prHref({owner, repo}, number))}" title="${esc(lang)}">${esc(prKey({owner, repo}, number))}${withLang ? ` <span class="dim">${esc(lang)}</span>` : ''}</a>`
+}
+
+/** The Projects tab of a first visit: what jetdiff is, its three ways in, and how it looks. */
+const emptyProjectsHtml = () => `
+    <div class="land-empty">
+        <img class="land-art" src="./docs/welcome.webp" alt="" width="514" height="304" loading="lazy">
+        <h2 class="land-welcome">Welcome to jetdiff</h2>
+        <p class="land-help">Review GitHub pull requests, commits and branches in an IDE-style side-by-side diff.</p>
+        <p class="land-help">Or open a folder of this device to edit it, or compare and merge two. Online or offline.</p>
+        ${openFormHtml()}
+        <p class="land-hint">Any github.com link (a repository, a branch, a file, a pull request, a commit, a compare), or
+        <code>owner/repo</code>, <code>owner/repo#123</code>. Tab completes <code>https://github.com/</code>.</p>
+        <p class="land-examples"><span>Try</span> ${EXAMPLES.map((e) => exampleHtml(e, false)).join('<span aria-hidden="true">·</span>')}</p>
+        <div class="land-ways">
+            <button class="btn" id="land-folder">${icons.folder} Open Folder…</button>
+            <button class="btn" id="land-compare">${icons.sideBySide} Compare Folders…</button>
+            <button type="button" class="land-link" id="land-more" aria-haspopup="menu">More Actions ${icons.chevronDown}</button>
+        </div>
+        <p class="land-hint" id="land-folder-mode">${folderModeText()}</p>
+        <figure class="land-figure">${shotHtml()}<figcaption>A pull request in jetdiff</figcaption></figure>
+    </div>`
+
+/** The Projects tab with projects: the link field and the actions over a search field and the lists (ProjectsTab). */
+const projectsHtml = () => `
+    <div class="land-projects">
+        <div class="land-head">
+            ${openFormHtml()}
+            <div class="land-actions">
+                <button class="btn" id="land-folder" title="${esc(folderModeText())}">${icons.folder} Open Folder…</button>
+                <button class="btn" id="land-compare">${icons.sideBySide} Compare Folders…</button>
+                <button type="button" class="tb-btn" id="land-more" aria-haspopup="menu" aria-label="More actions" title="More actions">${icons.more}</button>
+            </div>
+        </div>
+        <label class="land-search">${icons.search}<span class="sr-only">Search projects</span>
+            <input id="land-search" type="search" placeholder="Search projects" autocomplete="off" spellcheck="false" aria-controls="land-lists"></label>
+        <div class="land-lists" id="land-lists"></div>
+        <p class="land-nothing dim" id="land-nothing" hidden>Nothing matches</p>
+    </div>`
+
+const customizeHtml = () => {
+    const option = (v, label, on) => `<option value="${esc(v)}"${on ? ' selected' : ''}>${esc(label)}</option>`
+    const groups = [...new Set(THEMES.map((t) => t.group))]
+    return `
+    <div class="land-customize">
+        <h2 class="sr-only">Customize</h2>
+        <section><h3>Color Theme</h3>
+            <div class="land-field"><label for="land-theme">Theme:</label><select id="land-theme">${groups.map((g) =>
+                `<optgroup label="${esc(g)}">${THEMES.filter((t) => t.group === g).map((t) => option(t.id, t.title, t.id === settings.theme)).join('')}</optgroup>`).join('')}</select></div>
+        </section>
+        <section><h3>Keymap</h3>
+            <div class="land-field"><label for="land-keymap">Editor keys:</label><select id="land-keymap">${Object.entries(KEYMAPS).map(([k, name]) =>
+                option(k, name, k === settings.keymap)).join('')}</select></div>
+            <p class="land-hint">The keys in the editors; the diff's keys (F7, Double Shift) are IntelliJ's in both.</p>
+        </section>
+        <section><h3>Offline</h3>
+            <p class="land-hint">Pull requests opened here open again with no network. Download a repository's open pull requests
+            ahead, or import an offline pack: a .zip of recorded pull requests (you can also drop it on this page).</p>
+            <div class="land-row">
+                <button class="btn" id="land-offline">${icons.download} Download for Offline…</button>
+                <button class="btn" id="land-pack">Import Offline Pack…</button>
+            </div>
+        </section>
+    </div>`
+}
+
+const learnHtml = () => `
+    <div class="land-learn">
+        <h2 class="sr-only">Learn</h2>
+        <p class="land-lead">jetdiff shows code changes as IntelliJ's diff does: a tree of the changed files, and whole files
+        side by side with the changes joined between them. Commits, the conversation and edits committed back are a tab
+        away; folders of this device open too, and everything works offline once opened.</p>
+        <section><h3>Try an example</h3>
+            <p class="land-list-plain">${EXAMPLES.map((e) => exampleHtml(e, true)).join('')}</p>
+        </section>
+        <section><h3>Keys</h3>
+            <dl class="land-keys">
+                <dt>Double Shift</dt><dd>Search Everywhere: files, actions, settings, commits</dd>
+                <dt>F7, Shift+F7</dt><dd>Next and previous difference</dd>
+                <dt>${MAC ? '⌘B, ⌘-click' : 'Ctrl+B, Ctrl+click'}</dt><dd>Go to Declaration</dd>
+                <dt>V</dt><dd>Mark the file viewed</dd>
+            </dl>
+            <a class="land-link" href="${REPO_URL}#keys" target="_blank" rel="noopener">All the keys ${icons.external}</a>
+        </section>
+        <section><h3>For your AI agent</h3>
+            <p class="land-hint">Add this line to <code>CLAUDE.md</code> or <code>AGENTS.md</code>: the pull requests your agent
+            links open here.</p>
+            <div class="land-agent">
+                <p class="land-agent-line" id="land-agent-line">${esc(AGENT_LINE)}</p>
+                <button class="btn btn-small" id="land-agent-copy">${icons.copy} Copy</button>
+            </div>
+        </section>
+        <section><h3>About</h3>
+            <p class="land-links">
+                <a class="land-link" href="${CHANGELOG_URL}" target="_blank" rel="noopener">What's new in ${esc(VERSION)} ${icons.external}</a>
+                <a class="land-link" href="${REPO_URL}" target="_blank" rel="noopener">Source code (MIT) ${icons.external}</a>
+                <a class="land-link" href="${REPO_URL}/issues" target="_blank" rel="noopener">Report an issue ${icons.external}</a>
+            </p>
+        </section>
+        ${shotHtml(true)}
+    </div>`
+
+/** The sidebar's foot: who GitHub sees (IntelliJ's account at the foot of its Welcome screen), and the footer. */
+function accountHtml() {
+    const who = signedIn() ? `${icons.github} Signed in with GitHub` : getToken() ? `${icons.lock} GitHub token saved` : ''
+    return `
+        ${who ? `<div class="land-who">${who}</div>` : `<button class="btn land-wide" id="land-signin" hidden>${icons.github} Sign in with GitHub</button>`}
+        <button type="button" class="land-link" id="land-token">${signedIn() ? 'Sign out or use a token…' : getToken() ? 'Change or remove the token…' : 'Or add a token…'}</button>
+        <p class="land-foot">Your token stays in this browser and goes only to GitHub.
+        Open source (MIT) on <a href="${REPO_URL}" target="_blank" rel="noopener">GitHub</a>.</p>`
+}
+
+/**
+ * The start page; `error` {title, message, detail?, action?}: why a link did not open, with Retry running `retry` when
+ * given.
+ */
 function showLanding(error = null, retry = null) {
     document.title = TITLE
     $('#app').hidden = true
     const el = $('#landing')
     el.hidden = false
+    if (error) landTab = 'projects'
+    const render = ++landRenders
+    const current = () => render === landRenders && !el.hidden
     const rec = recents()
-    const offline = offlineRepos()
+    // what the Projects tab lists; `snap` and `mine` come later
+    const data = {rec, offline: offlineRepos(), snap: [], mine: getToken() ? {loading: true} : null}
+    const hasProjects = () => data.rec.length || data.offline.length || data.snap.length || data.mine
     el.innerHTML = `
         <div class="land">
-            <header class="land-top">
-                <a class="land-brand" href="./"><img src="./icons/icon.svg" alt="" width="36" height="36"><h1>jetdiff</h1></a>
-                <a class="btn btn-ghost" href="${REPO_URL}" target="_blank" rel="noopener">${icons.github} GitHub</a>
-            </header>
-            <div class="land-hero">
-                <div class="land-main">
-                    <p class="land-pitch">Code changes in an IDE-style side-by-side diff.</p>
-                    <p class="dim">Open a repository, a branch, a pull request, a commit or a compare from GitHub: a tree of the
-                    files, whole files with highlighting, the commits and the conversation, and edits committed back. Or folders of
-                    this device: edit them, or compare and merge two. On any device, online or offline.</p>
-                    <section class="land-sec" aria-labelledby="land-gh">
-                        <h2 id="land-gh">${icons.github} GitHub</h2>
-                        <form id="open-form" class="land-form">
-                            <input id="open-input" placeholder="A GitHub link, or owner/repo" autocomplete="off" spellcheck="false" autofocus aria-label="A GitHub link">
-                            <button class="btn btn-primary" type="submit">Open</button>
-                        </form>
-                        <p class="dim small">Any github.com link (a repository, a branch, a file, a pull request, a commit, a compare), or
-                        <code>owner/repo</code>, <code>owner/repo#123</code>. Tab completes <code>https://github.com/</code> and the
-                        repositories opened before.</p>
-                        ${error ? `<div class="land-error" id="land-error">${failureHtml(esc(error.title), error, !!retry && (error.retryLabel || true))}</div>` : ''}
-                        <div class="land-row">
-                            <button class="btn btn-ghost" id="land-signin" hidden>${icons.github} Sign in with GitHub</button>
-                            <button class="btn btn-ghost" id="land-token">${icons.lock} ${signedIn() ? 'Signed in with GitHub'
-                                : getToken() ? 'GitHub token saved: change' : 'Add a GitHub token (private repositories)'}</button>
-                        </div>
-                        <div class="land-examples"><span class="dim small">Try an example</span>${EXAMPLES.map(([pr, lang]) => {
-                            const [owner, repo, number] = pr.split('/')
-                            return `<a class="land-chip" href="${esc(prHref({owner, repo}, number))}">${esc(prKey({owner, repo}, number))}<span>${lang}</span></a>`
-                        }).join('')}</div>
-                    </section>
-                    <section class="land-sec" aria-labelledby="land-device">
-                        <h2 id="land-device">${icons.folder} This device</h2>
-                        <div class="land-row">
-                            <button class="btn" id="land-folder">${icons.folder} Open Folder…</button>
-                            <button class="btn" id="land-compare">${icons.sideBySide} Compare Folders…</button>
-                        </div>
-                        <p class="dim small" id="land-folder-mode">${canWriteFolders()
-                            ? 'Edits are saved to the folder as you type. You can also drop folders on this page (two to compare them). Nothing is uploaded: the browser may call it an upload, but the files stay on this device.'
-                            : 'This browser opens folders read-only (it cannot write to one, as in Firefox, Safari and on iPhone): edit them here and download your edits. You can also drop folders on this page (two to compare them). Nothing is uploaded: the browser calls it an upload, but the files stay on this device.'}</p>
-                        <div class="land-row">
-                            <button class="btn btn-ghost" id="land-pack" title="An offline pack: a .zip of recorded pull requests (you can also drop it on this page)">${icons.download} Import offline pack (.zip)</button>
-                        </div>
-                    </section>
-                    <div class="land-agent">
-                        <div class="land-agent-head"><span class="dim small">For your AI agent: add this line to <code>CLAUDE.md</code> or <code>AGENTS.md</code></span>
-                            <button class="btn btn-ghost btn-small" id="land-agent-copy">${icons.copy} Copy</button></div>
-                        <p class="land-agent-line" id="land-agent-line">${esc(AGENT_LINE)}</p>
-                    </div>
-                </div>
-                <picture class="land-shot">
-                    <source media="(max-width: 600px)" srcset="./docs/phone.webp" width="1170" height="1992">
-                    <img src="./docs/hero.webp" alt="A pull request in jetdiff: the changed files and a side-by-side diff" width="1920" height="1146">
-                </picture>
+            <div class="land-side">
+                <header class="land-brand">
+                    <img src="./icons/icon.svg" alt="" width="28" height="28">
+                    <div><h1>jetdiff</h1>
+                    <div class="land-version" id="land-version">${esc(VERSION)} · <a href="${CHANGELOG_URL}" target="_blank" rel="noopener">Changelog</a></div></div>
+                </header>
+                <nav class="land-tabs" role="tablist" aria-label="Welcome">${LAND_TABS.map(([id, name]) =>
+                    `<button type="button" role="tab" class="land-tab" id="land-tab-${id}" aria-controls="land-${id}" aria-selected="${id === landTab}"
+                        tabindex="${id === landTab ? 0 : -1}">${name}</button>`).join('')}</nav>
+                <div class="land-account">${accountHtml()}</div>
             </div>
-            <div class="land-lists">
-                ${offline.length ? `<h3>${icons.download} Available offline</h3><div class="land-list">${offline.map((r) => r.prs.map((p) =>
-                    landItem(prHref(r, p.number), esc(prKey(r, p.number)), p.title)).join('')).join('')}</div>` : ''}
-                <div id="land-snap"></div>
-                <div id="land-mine"></div>
-                ${rec.length ? `<h3>Recent</h3><div class="land-list">${rec.map((r) => landItem('?' + r.key, esc(r.label), r.title)).join('')}</div>` : ''}
-            </div>
-            <footer class="land-foot dim small">Open source (MIT) on <a href="${REPO_URL}" target="_blank" rel="noopener">GitHub</a>.
-            Your token stays in this browser and goes only to GitHub.</footer>
+            <main class="land-main">
+                <section class="land-panel" role="tabpanel" id="land-projects" aria-labelledby="land-tab-projects"${landTab === 'projects' ? '' : ' hidden'}>
+                    ${error ? `<div class="land-error" id="land-error" role="alert">${failureHtml(`<b>${esc(error.title)}</b>`, error, !!retry && (error.retryLabel || true))}</div>` : ''}
+                    <div id="land-snap"></div>
+                    <div id="land-body"></div>
+                </section>
+                <section class="land-panel" role="tabpanel" id="land-customize" aria-labelledby="land-tab-customize"${landTab === 'customize' ? '' : ' hidden'}>${customizeHtml()}</section>
+                <section class="land-panel" role="tabpanel" id="land-learn" aria-labelledby="land-tab-learn"${landTab === 'learn' ? '' : ' hidden'}>${learnHtml()}</section>
+            </main>
         </div>`
-    $('#open-form').onsubmit = (e) => {
-        e.preventDefault()
-        const t = parseTarget($('#open-input').value)
-        if (!t) return toast('Paste a GitHub link: a repository, branch, file, pull request, commit or compare', 'error')
-        navigate(t)
+
+    const tabs = [...el.querySelectorAll('.land-tab')]
+    const selectTab = (tab, focus = false) => {
+        landTab = tab.id.slice('land-tab-'.length)
+        for (const t of tabs) {
+            const on = t === tab
+            t.setAttribute('aria-selected', on)
+            t.tabIndex = on ? 0 : -1
+            $('#' + t.getAttribute('aria-controls')).hidden = !on
+        }
+        if (focus) tab.focus()
     }
-    completeLinks($('#open-input'), rec)
+    for (const t of tabs) t.onclick = () => selectTab(t)
+    $('.land-tabs', el).onkeydown = (e) => {
+        const i = tabs.indexOf(document.activeElement)
+        const to = {ArrowDown: i + 1, ArrowRight: i + 1, ArrowUp: i - 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1}[e.key]
+        if (i < 0 || to === undefined) return
+        e.preventDefault()
+        selectTab(tabs[(to + tabs.length) % tabs.length], true)
+    }
+
+    // the Projects tab: a first visit's welcome, or the lists; drawn again when what it lists comes
+    let shownEmpty = null
+    const renderBody = () => {
+        const empty = !hasProjects()
+        if (empty !== shownEmpty) {
+            const typed = $('#open-input')?.value
+            const focused = document.activeElement?.id === 'open-input'
+            $('#land-body').innerHTML = empty ? emptyProjectsHtml() : projectsHtml()
+            $('#land-projects').classList.toggle('land-first', empty)
+            shownEmpty = empty
+            wireBody()
+            if (typed) $('#open-input').value = typed
+            if (focused) $('#open-input').focus()
+        }
+        if (!empty) renderLists()
+    }
+    const renderLists = () => {
+        const focused = document.activeElement?.closest?.('.land-open')?.getAttribute('href')
+        const groups = []
+        if (data.rec.length) groups.push(landGroupHtml('recent', 'Recent', data.rec.map((r) => landItemHtml(recentItem(r))).join('')))
+        if (data.mine) {
+            const m = data.mine
+            groups.push(landGroupHtml('mine', 'Your open pull requests', m.loading ? landNote('Loading…') : m.error ? landNote(`Could not list your pull requests: ${esc(m.error)}`)
+                : m.prs.length ? m.prs.map((p) => landItemHtml(prItem(p, p.number, p.title, {draft: p.draft}))).join('') : landNote('None')))
+        }
+        if (data.offline.length) {
+            groups.push(landGroupHtml('offline', `${icons.download} Available offline`, data.offline.map((r) =>
+                r.prs.map((p) => landItemHtml(prItem(r, p.number, p.title))).join('')).join('')))
+        }
+        for (const r of data.snap) {
+            groups.push(landGroupHtml('snap:' + repoName(r), esc(repoName(r)), r.prs.map((p) => landItemHtml(prItem(r, p.number, p.title))).join(''), r.prs.length))
+        }
+        $('#land-lists').innerHTML = groups.join('')
+        filterLists()
+        if (focused) el.querySelector(`.land-open[href="${CSS.escape(focused)}"]`)?.focus()
+    }
+    const filterLists = () => {
+        const words = ($('#land-search')?.value || '').toLowerCase().split(/\s+/).filter(Boolean)
+        let any = false
+        for (const g of el.querySelectorAll('.land-group')) {
+            let shown = 0
+            for (const li of g.querySelectorAll('.land-item')) {
+                li.hidden = !words.every((w) => li.dataset.match.includes(w))
+                if (!li.hidden) shown++
+            }
+            // a search looks into collapsed groups too, and hides the groups with nothing that matches
+            g.hidden = !!words.length && !shown
+            $('.land-list', g).hidden = words.length ? false : landCollapsed.has(g.dataset.group)
+            any ||= !g.hidden
+        }
+        $('#land-nothing').hidden = any
+    }
+    const visibleRows = () => [...el.querySelectorAll('.land-item')].filter((li) => li.offsetParent).map((li) => $('.land-open', li))
+
+    const removeRecent = (key) => {
+        const list = recents(), at = list.findIndex((r) => r.key === key)
+        if (at < 0) return
+        const [gone] = list.splice(at, 1)
+        store.set('recent', list)
+        data.rec = list
+        renderBody()
+        toast(`Removed ${gone.label} from Recent`, 'info', 6000, {label: 'Undo', run: () => {
+            const now = recents().filter((r) => r.key !== key)
+            now.splice(at, 0, gone)
+            store.set('recent', now)
+            data.rec = now
+            renderBody()
+        }})
+    }
+    // a row's actions (IntelliJ's WelcomeScreenRecentProjectActionGroup): its ⋮, a right-click, the menu key
+    const rowMenu = (li, anchor) => {
+        const href = $('.land-open', li).href
+        openMenu(anchor, [
+            {label: 'Open', action: () => go($('.land-open', li).getAttribute('href'))},
+            {label: `${icons.external} Open in New Tab`, action: () => window.open(href, '_blank', 'noopener')},
+            {label: `${icons.copy} Copy Link`, action: async () => {
+                try { await navigator.clipboard.writeText(href); toast('Link copied') } catch { toast(href, 'info', 8000) }
+            }},
+            ...li.dataset.recent ? ['-', {label: `${icons.close} Remove from Recent`, hint: MAC ? '⌥⌫' : 'Alt+Delete', action: () => removeRecent(li.dataset.recent)}] : [],
+        ], {align: 'right', keys: true})
+    }
+    const moreMenu = (anchor) => openMenu(anchor, [
+        {label: `${icons.download} Download for Offline…`, action: () => offlineDialog()},
+        {label: 'Import Offline Pack…', action: () => pickPack()},
+        '-',
+        {label: `${icons.lock} ${getToken() ? 'GitHub Access…' : 'Add a GitHub Token…'}`, action: tokenDialog},
+    ], {keys: true})
+
+    function wireBody() {
+        $('#open-form').onsubmit = (e) => {
+            e.preventDefault()
+            const t = parseTarget($('#open-input').value)
+            if (!t) return toast('Paste a GitHub link: a repository, branch, file, pull request, commit or compare', 'error')
+            navigate(t)
+        }
+        completeLinks($('#open-input'), rec)
+        $('#land-folder').onclick = () => openFolderDialog()
+        $('#land-compare').onclick = () => compareFoldersDialog()
+        $('#land-more').onclick = (e) => moreMenu(e.currentTarget)
+        const search = $('#land-search')
+        if (!search) return
+        search.oninput = filterLists
+        search.onkeydown = (e) => {
+            const rows = visibleRows()
+            if (e.key === 'ArrowDown' && rows.length) { e.preventDefault(); rows[0].focus() }
+            // IntelliJ's search opens the project it found
+            else if (e.key === 'Enter' && search.value.trim() && rows.length) { e.preventDefault(); rows[0].click() }
+        }
+        const lists = $('#land-lists')
+        lists.onclick = (e) => {
+            const head = e.target.closest('.land-group-head')
+            const more = e.target.closest('.land-item-more')
+            if (head) {
+                const id = head.closest('.land-group').dataset.group
+                if (landCollapsed.has(id)) landCollapsed.delete(id)
+                else landCollapsed.add(id)
+                renderLists()
+                $(`.land-group[data-group="${CSS.escape(id)}"] .land-group-head`, lists)?.focus()
+            } else if (more) rowMenu(more.closest('.land-item'), more)
+        }
+        lists.oncontextmenu = (e) => {
+            const li = e.target.closest('.land-item')
+            if (!li) return
+            e.preventDefault()
+            rowMenu(li, $('.land-item-more', li))
+        }
+        lists.onkeydown = (e) => {
+            const row = e.target.closest('.land-open')
+            if (!row) return
+            const rows = visibleRows(), i = rows.indexOf(row)
+            const to = {ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: rows.length - 1}[e.key]
+            if (to !== undefined) {
+                e.preventDefault()
+                if (to < 0) search.focus()
+                else rows[Math.min(to, rows.length - 1)].focus()
+            } else if ((e.key === 'Delete' || e.key === 'Backspace') && e.altKey && row.parentElement.dataset.recent) {
+                e.preventDefault()
+                removeRecent(row.parentElement.dataset.recent)
+            } else if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) {
+                e.preventDefault()
+                rowMenu(row.parentElement, $('.land-item-more', row.parentElement))
+            }
+        }
+    }
+    renderBody()
     if (retry) onRetry($('#land-error'), retry)
+
     $('#land-token').onclick = tokenDialog
     if (!getToken()) authConfig().then((cfg) => {
         const go = $('#land-signin')
-        if (!cfg || !go) return
+        if (!go) return
+        // without Sign in with GitHub, the token is the way in
+        if (!cfg) return void Object.assign($('#land-token'), {className: 'btn land-wide', innerHTML: `${icons.lock} Add a GitHub Token…`})
         go.hidden = false
         go.onclick = signIn
     })
+    $('#land-theme').onchange = (e) => setThemeId(e.target.value)
+    $('#land-keymap').onchange = (e) => setKeymapSetting(e.target.value)
+    $('#land-offline').onclick = () => offlineDialog()
     $('#land-pack').onclick = () => pickPack()
-    $('#land-folder').onclick = () => openFolderDialog()
-    $('#land-compare').onclick = () => compareFoldersDialog()
     $('#land-agent-copy').onclick = async () => {
         try {
             await navigator.clipboard.writeText(AGENT_LINE)
@@ -601,7 +915,7 @@ function showLanding(error = null, retry = null) {
         }
     }
     snapshotRepos().then((repos) => {
-        if (!repos?.length || !$('#land-snap')) return
+        if (!repos?.length || !current()) return
         const n = repos.reduce((a, r) => a + r.prs.length, 0)
         const saved = new Set(offlineRepos().map(repoName))
         const all = repos.every((r) => saved.has(repoName(r)))
@@ -609,24 +923,18 @@ function showLanding(error = null, retry = null) {
             : 'Download them once on this device (online), then they open with no network.'
         $('#land-snap').innerHTML = `
             <div class="land-snap">
-                <div><b>${n} pull requests</b> from ${repos.map((r) => esc(repoName(r))).join(' and ')}, recorded for reading offline.</div>
-                <div class="dim small">${status}</div>
+                <div class="land-snap-text"><b>${n} pull requests</b> from ${repos.map((r) => esc(repoName(r))).join(' and ')}, recorded for reading offline.
+                <div class="dim small">${status}</div></div>
                 <button class="btn ${all ? '' : 'btn-primary'}" id="land-snap-go">${icons.download} ${all ? 'Update the download' : 'Download everything for offline'}</button>
-            </div>
-            ${repos.map((r) => `<h3>${esc(repoName(r))} <span class="dim">(${r.prs.length})</span></h3><div class="land-list">${r.prs.map((p) =>
-                landItem(prHref(r, p.number), `#${esc(p.number)}`, p.title)).join('')}</div>`).join('')}`
-        if ($('#land-snap-go')) $('#land-snap-go').onclick = () => offlineDialog({all: repos})
+            </div>`
+        $('#land-snap-go').onclick = () => offlineDialog({all: repos})
+        data.snap = repos
+        renderBody()
     })
-    if (getToken()) {
-        const mine = $('#land-mine')
-        mine.innerHTML = '<h3>Your open pull requests</h3><div class="land-list dim small">Loading…</div>'
-        searchMyPullRequests().then((prs) => {
-            mine.innerHTML = `<h3>Your open pull requests</h3><div class="land-list">${prs.length ? prs.map((p) =>
-                landItem(prHref(p, p.number), `${esc(prKey(p))}${p.draft ? ' <i>draft</i>' : ''}`, p.title)).join('')
-                : '<div class="dim small">None</div>'}</div>`
-        }).catch((e) => {
-            mine.innerHTML = !navigator.onLine || e.status === 503 ? '' : `<div class="dim small">Could not list your pull requests: ${esc(errorText(e))}</div>`
-        })
+    if (data.mine) {
+        searchMyPullRequests().then((prs) => { data.mine = {prs} }).catch((e) => {
+            data.mine = !navigator.onLine || e.status === 503 ? null : {error: errorText(e)}
+        }).then(() => { if (current()) renderBody() })
     }
 }
 

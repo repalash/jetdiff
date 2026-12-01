@@ -48,6 +48,8 @@ test('an offline pack imports, then opens with no network', async ({page, contex
     await page.goto('./')
     await controlled(page)
     const chooser = page.waitForEvent('filechooser')
+    // the Welcome screen's Customize tab
+    await page.locator('#land-tab-customize').click()
     await page.locator('#land-pack').click()
     await (await chooser).setFiles(path.join(out, 'repalash-threepipe.zip'))
     await expect(page.locator('#toasts')).toContainText('Imported 1 pull requests', {timeout: 30000})

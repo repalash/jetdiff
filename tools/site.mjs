@@ -16,7 +16,7 @@ const HEADERS_MODULE = path.join(ROOT, 'worker/headers.js')
 /** The app's own files and folders, served as they are (sw.js is written: serviceWorker()). */
 export const FILES = [
     'index.html', '404.html', 'style.css', 'manifest.webmanifest', 'robots.txt', 'sitemap.xml', 'og.png',
-    'docs/hero.webp', 'docs/phone.webp', 'js', 'icons',
+    'docs/hero.webp', 'docs/phone.webp', 'docs/welcome.webp', 'js', 'icons',
 ]
 
 /**
@@ -24,7 +24,7 @@ export const FILES = [
  * asset server answers them at, with no redirect: index.html at ./, 404.html at ./404.
  */
 export const SHELL_FILES = [
-    './', './404', './style.css', './manifest.webmanifest', './docs/hero.webp', './docs/phone.webp',
+    './', './404', './style.css', './manifest.webmanifest', './docs/hero.webp', './docs/phone.webp', './docs/welcome.webp',
     './js/main.js', './js/github.js', './js/editor.js', './js/themes.js', './js/sbs.js', './js/tree.js', './js/icons.js',
     './js/log.js', './js/palette.js', './js/markdown.js', './js/tooltip.js', './js/steps.js', './js/offline.js', './js/util.js',
     './js/update.js', './js/redirect.js', './js/support.js', './js/keymap.js', './js/goto.js', './js/declarations.js', './js/typescript.js',

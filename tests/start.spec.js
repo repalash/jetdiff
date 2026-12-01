@@ -1,4 +1,6 @@
-// The start page's link field
+// The start page, as IntelliJ's Welcome screen: the link field, a first visit's welcome, the recents with a search, the
+// tabs, the splash, a phone
+import fs from 'node:fs'
 import {test, expect, ready, PR} from './fixture.js'
 
 test('typing a link, the field completes https://github.com/ and then the repositories opened before; Tab takes it', async ({page}) => {
@@ -30,4 +32,136 @@ test('typing a link, the field completes https://github.com/ and then the reposi
     await input.fill('')
     await page.keyboard.type(`${owner}/`)
     await expect(input).toHaveValue(`${owner}/`)
+})
+
+const RECENT = [
+    {key: `pr=${PR}`, label: 'repalash/threepipe#193', title: 'Render targets: a depth texture'},
+    {key: 'repo=microsoft/vscode', label: 'microsoft/vscode', title: ''},
+    {key: 'branch=tokio-rs/tokio/master', label: 'tokio-rs/tokio:master', title: 'master'},
+]
+// the recents of a returning visitor, set once: a reload keeps what the page changed
+const withRecents = (page) => page.addInitScript((list) => {
+    if (sessionStorage.getItem('seeded')) return
+    localStorage.setItem('jd.recent', JSON.stringify(list))
+    sessionStorage.setItem('seeded', '1')
+}, RECENT)
+
+test('a first visit is welcomed: what jetdiff is, its three ways in, the screenshot; the version links the changelog', async ({page}) => {
+    await page.goto('./')
+    const projects = page.locator('#land-projects')
+    await expect(projects.locator('h2')).toHaveText('Welcome to jetdiff')
+    await expect(page.locator('#open-input')).toBeVisible()
+    await expect(page.locator('#land-folder')).toBeVisible()
+    await expect(page.locator('#land-compare')).toBeVisible()
+    await expect(projects.locator('.land-art')).toBeVisible()
+    await expect(projects.locator('.land-shot img')).toBeVisible()
+    await expect(page.locator('#land-search')).toHaveCount(0)
+    const {version} = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url)))
+    await expect(page.locator('#land-version')).toContainText(version)
+    await expect(page.locator('#land-version a')).toHaveAttribute('href', /CHANGELOG\.md$/)
+    // More Actions holds the rest
+    await page.locator('#land-more').click()
+    await expect(page.locator('#menu')).toContainText('Import Offline Pack')
+})
+
+test('the splash shows until the app\'s first view, then goes', async ({page}) => {
+    let release
+    const held = new Promise((r) => { release = r })
+    await page.route('**/js/main.js', async (route) => { await held; await route.continue() })
+    await page.goto('./', {waitUntil: 'commit'})
+    await expect(page.locator('.splash')).toBeVisible()
+    release()
+    await expect(page.locator('#landing')).toBeVisible()
+    await expect(page.locator('.splash')).toBeHidden()
+})
+
+test('the splash is light in a light theme, before the app runs', async ({page}) => {
+    await page.addInitScript(() => localStorage.setItem('jd.theme', '"vscode-light-modern"'))
+    await page.route('**/js/main.js', () => {})
+    await page.goto('./', {waitUntil: 'commit'})
+    await expect(page.locator('.splash-prompt')).toBeVisible()
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+    expect(await page.locator('.splash').evaluate((el) => getComputedStyle(el).backgroundColor)).toBe('rgb(255, 255, 255)')
+})
+
+test('the recents as IntelliJ lists its projects: a badge, the name and the target, a search over them, the keys', async ({page}) => {
+    await withRecents(page)
+    await page.goto('./')
+    const rows = page.locator('.land-group[data-group="recent"] .land-item')
+    await expect(rows).toHaveCount(3)
+    await expect(rows.first().locator('.li-title')).toHaveText('Render targets: a depth texture')
+    await expect(rows.first().locator('.li-label')).toHaveText('repalash/threepipe#193')
+    await expect(rows.locator('.land-badge')).toHaveText(['T', 'V', 'T'])
+
+    const search = page.locator('#land-search')
+    await search.fill('tokio')
+    await expect(rows.locator('visible=true')).toHaveCount(1)
+    await search.fill('nothing like it')
+    await expect(page.locator('#land-nothing')).toBeVisible()
+    await search.fill('')
+    await expect(rows.locator('visible=true')).toHaveCount(3)
+
+    // ↓ from the search into the list; Alt+Delete removes a recent, Undo brings it back
+    await search.focus()
+    await page.keyboard.press('ArrowDown')
+    await expect(rows.first().locator('.land-open')).toBeFocused()
+    await page.keyboard.press('ArrowDown')
+    await expect(rows.nth(1).locator('.land-open')).toBeFocused()
+    await page.keyboard.press('Alt+Delete')
+    await expect(rows).toHaveCount(2)
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('jd.recent')).map((r) => r.label))).toEqual(['repalash/threepipe#193', 'tokio-rs/tokio:master'])
+    await page.locator('.toast-action').click()
+    await expect(rows).toHaveCount(3)
+    await expect(rows.nth(1).locator('.li-label')).toHaveText('microsoft/vscode')
+
+    // a row's menu, from a right-click
+    await rows.nth(2).click({button: 'right'})
+    await expect(page.locator('#menu .menu-item')).toContainText(['Open', 'Open in New Tab', 'Copy Link', 'Remove from Recent'])
+    await page.keyboard.press('Escape')
+
+    // Enter in the search opens what it found
+    await search.fill('depth')
+    await search.press('Enter')
+    await ready(page)
+    expect(new URL(page.url()).searchParams.get('pr')).toBe(PR)
+})
+
+test('signed in, your open pull requests are listed with the recents', async ({page}) => {
+    await page.addInitScript(() => localStorage.setItem('jd.token', 'test-token'))
+    page.github.handle(({path}) => path.startsWith('/search/issues') && {total_count: 1, items: [
+        {number: 7, title: 'Welcome screen', repository_url: 'https://api.github.com/repos/repalash/jetdiff', user: {login: 'me'}, draft: true},
+    ]})
+    await page.goto('./')
+    const mine = page.locator('.land-group[data-group="mine"]')
+    await expect(mine.locator('h3')).toHaveText('Your open pull requests')
+    await expect(mine.locator('.li-label')).toHaveText(['repalash/jetdiff#7'])
+    await expect(mine.locator('.li-status')).toHaveText('draft')
+    await expect(page.locator('.land-who')).toContainText('GitHub token saved')
+})
+
+test('the tabs: Projects, Customize and Learn, with the arrow keys; Customize sets the theme', async ({page}) => {
+    await page.goto('./')
+    await page.locator('#land-tab-projects').focus()
+    await page.keyboard.press('ArrowDown')
+    await expect(page.locator('#land-tab-customize')).toBeFocused()
+    await expect(page.locator('#land-tab-customize')).toHaveAttribute('aria-selected', 'true')
+    await expect(page.locator('#land-customize')).toBeVisible()
+    await expect(page.locator('#land-projects')).toBeHidden()
+    await page.locator('#land-theme').selectOption('intellij-light')
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+    expect(await page.evaluate(() => localStorage.getItem('jd.theme'))).toBe('"intellij-light"')
+    await page.locator('#land-tab-customize').focus()
+    await page.keyboard.press('End')
+    await expect(page.locator('#land-learn')).toBeVisible()
+})
+
+test('on a phone the sidebar folds into a row of tabs over the page, with nothing wider than the screen @phone', async ({page}) => {
+    await withRecents(page)
+    await page.goto('./')
+    const tops = (sel) => page.locator(sel).evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)))
+    expect(new Set(await tops('.land-tab')).size).toBe(1)
+    await expect(page.locator('.land-item')).toHaveCount(3)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    // the actions in one row under the link field
+    expect(new Set(await tops('.land-actions > *')).size).toBe(1)
 })
