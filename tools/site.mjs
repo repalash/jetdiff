@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // What the site serves, written into dist/ by the build (build.mjs): the app's own files, the libraries copied as they
-// are from node_modules to vendor/<name>/<version>/, and the service worker with its release.
+// are from node_modules to vendor/<name>/<version>/, the service worker with its release, js/version.js with
+// package.json's version and js/theme-boot.js with the light themes.
 // `npm run vendor` writes the libraries' versions into index.html (the import map, the font stylesheets) and the import
 // map's hash into the Content Security Policy (worker/headers.js); run it after changing a library's version.
 import crypto from 'node:crypto'
@@ -27,7 +28,7 @@ export const SHELL_FILES = [
     './js/main.js', './js/github.js', './js/editor.js', './js/themes.js', './js/sbs.js', './js/tree.js', './js/icons.js',
     './js/log.js', './js/palette.js', './js/markdown.js', './js/tooltip.js', './js/steps.js', './js/offline.js', './js/util.js',
     './js/update.js', './js/redirect.js', './js/support.js', './js/keymap.js', './js/goto.js', './js/declarations.js', './js/typescript.js',
-    './js/folder.js', './js/apply.js', './js/ide-themes.js', './js/folding.js',
+    './js/folder.js', './js/apply.js', './js/ide-themes.js', './js/folding.js', './js/version.js', './js/theme-boot.js',
     './icons/icon.svg', './icons/icon-small.svg', './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png',
 ]
 
@@ -171,8 +172,29 @@ export async function checkVendor() {
     return null
 }
 
+/** js/version.js with package.json's version (the Welcome screen shows it). */
+function versionModule() {
+    const {version} = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'))
+    return fs.readFileSync(path.join(ROOT, 'js/version.js'), 'utf8').replace(/^export const VERSION = .*$/m, `export const VERSION = '${version}'`)
+}
+
+const themes = async (f) => (await import(pathToFileURL(path.join(ROOT, f)).href)).THEMES
+const LIGHT_THEMES = [...await themes('js/ide-themes.js'), ...await themes('js/themes.js')].filter((t) => !t.dark).map((t) => t.id)
+
+/** js/theme-boot.js with the light themes' ids (the splash is drawn light in them). */
+function themeBoot() {
+    return fs.readFileSync(path.join(ROOT, 'js/theme-boot.js'), 'utf8').replace(/^(\s*)var LIGHT = .*$/m, `$1var LIGHT = ${JSON.stringify(LIGHT_THEMES)}`)
+}
+
+/** The app's files the build writes in place of a copy: path -> their content. */
+export const WRITTEN = {'js/version.js': versionModule, 'js/theme-boot.js': themeBoot}
+
 const PAGES = {'./': 'index.html', './404': '404.html'}
-const read = (f) => fs.readFileSync(path.join(ROOT, PAGES[f] || f))
+// a release's files as the site serves them
+const read = (f) => {
+    const file = PAGES[f] || f.replace(/^\.\//, '')
+    return WRITTEN[file] ? WRITTEN[file]() : fs.readFileSync(path.join(ROOT, file))
+}
 
 /**
  * sw.js with its release: a hash of the release's files, the worker's own code, the libraries it keeps and the security

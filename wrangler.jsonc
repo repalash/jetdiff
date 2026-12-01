@@ -3,12 +3,12 @@
     "main": "worker/index.js",
     "compatibility_date": "2026-11-01",
     // wrangler dev (npm start, the tests) builds dist/ on start and again when a file the site serves changes (the
-    // build's FILES, sw.js) or the Worker does
+    // build's FILES, sw.js, package.json's version) or the Worker does
     "build": {
         "command": "node tools/build.mjs",
         "watch_dir": [
             "index.html", "404.html", "style.css", "manifest.webmanifest", "robots.txt", "sitemap.xml", "og.png",
-            "docs", "js", "icons", "sw.js", "worker"
+            "docs", "js", "icons", "sw.js", "worker", "package.json"
         ]
     },
     // npm start: on all interfaces, to try the app from a phone
