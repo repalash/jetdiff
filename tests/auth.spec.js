@@ -115,3 +115,26 @@ test('when GitHub\'s hourly limit without a token runs out, a toast offers to si
     await ask.locator('.toast-action', {hasText: 'Sign In…'}).click()
     await expect(page.locator('#dialog #tok')).toBeVisible()
 })
+
+test('signed in, a repository GitHub does not show says whether jetdiff is installed on its owner, and on it, with the fix', async ({page, context}) => {
+    await context.addInitScript(() => {
+        localStorage.setItem('jd.token', 'tok')
+        localStorage.setItem('jd.tokenExpires', String(Date.now() + 3600000))
+    })
+    await context.route('**/auth/config', (r) => r.fulfill({json: {clientId: 'cid', appSlug: 'jetdiff-com'}}))
+    let installations = [{id: 7, account: {login: 'someone'}, repository_selection: 'all', html_url: 'https://github.com/settings/installations/7'}]
+    page.github.handle(({path}) => {
+        if (path.startsWith('/repos/acme/secret/')) return {status: 404, body: {message: 'Not Found'}}
+        if (path.startsWith('/user/installations?')) return {installations}
+        if (path.startsWith('/user/installations/8/repositories')) return {repositories: [{name: 'public-site'}]}
+    })
+    await page.goto('./?pr=acme/secret/5')
+    await expect(page.locator('#land-error')).toContainText('jetdiff is not installed on acme')
+    await expect(page.locator('#land-error a.btn')).toHaveText('Install jetdiff on acme')
+    await expect(page.locator('#land-error a.btn')).toHaveAttribute('href', 'https://github.com/apps/jetdiff-com/installations/new')
+
+    installations = [...installations, {id: 8, account: {login: 'acme'}, repository_selection: 'selected', html_url: 'https://github.com/organizations/acme/settings/installations/8'}]
+    await page.locator('#land-error .retry').click()
+    await expect(page.locator('#land-error')).toContainText('jetdiff is installed on acme, but not given acme/secret')
+    await expect(page.locator('#land-error a.btn')).toHaveAttribute('href', 'https://github.com/organizations/acme/settings/installations/8')
+})

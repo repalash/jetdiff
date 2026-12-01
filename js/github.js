@@ -89,11 +89,12 @@ export class GitHubError extends Error {
     /**
      * `message` in plain words; `detail`: what GitHub (or the browser) said, as it said it. `retryAt`: when GitHub's rate
      * limit allows the request again (ms since the epoch), if it said. `stalled`: no answer came in time (STALL_MS);
-     * `network`: GitHub could not be reached.
+     * `network`: GitHub could not be reached. `action`: what fixes it, {label, href}.
      */
-    constructor(message, status, {detail = '', retryAt = 0, stalled = false, network = false} = {}) {
+    constructor(message, status, {detail = '', retryAt = 0, stalled = false, network = false, action = null} = {}) {
         super(message)
         this.status = status
+        this.action = action
         this.detail = detail
         this.retryAt = retryAt
         this.stalled = stalled
@@ -407,13 +408,43 @@ async function request(path, {accept = 'application/vnd.github+json', method = '
             if (!token && res.headers.get('x-ratelimit-remaining') === '0') window.dispatchEvent(new CustomEvent(RATE_LIMITED, {detail: {resetAt: retryAt}}))
         }
         const app = !limited && signedIn() && (res.status === 403 || res.status === 404) && (await authConfig())?.appSlug
-        if (app) message += `. If jetdiff is not installed on this repository, install it: https://github.com/apps/${app}/installations/new`
-        throw new GitHubError(message, res.status, {detail, retryAt})
+        const hint = app && await installHint(url, app)
+        if (hint) message = hint.message
+        throw new GitHubError(message, res.status, {detail, retryAt, action: hint?.action})
     }
     return res
 }
 
 const json = async (path, opts) => (await request(path, opts)).json()
+
+/**
+ * Why a repository GitHub did not show to a sign-in may be hidden from it, with what fixes it ({message, action}), or null:
+ * signed in with GitHub, jetdiff sees only the repositories its app is installed on, and in an installation that names
+ * its repositories, only those.
+ */
+async function installHint(url, app) {
+    const m = url.startsWith(API) && url.slice(API.length).match(/^\/repos\/([^/]+)\/([^/?#]+)/)
+    if (!m) return null
+    const [, owner, repo] = m.map(decodeURIComponent)
+    const install = {label: `Install jetdiff on ${owner}`, href: `https://github.com/apps/${app}/installations/new`}
+    try {
+        const {installations = []} = await json('/user/installations?per_page=100')
+        const inst = installations.find((i) => i.account?.login.toLowerCase() === owner.toLowerCase())
+        if (!inst) {
+            return {action: install, message: `jetdiff is not installed on ${owner}: signed in with GitHub, jetdiff sees only the repositories its GitHub app is installed on. Install it on ${owner} (in an organization, an owner installs it, or approves your request), or add a token instead`}
+        }
+        if (inst.repository_selection !== 'selected') return null
+        for (let page = 1; page <= 10; page++) {
+            const {repositories = []} = await json(`/user/installations/${inst.id}/repositories?per_page=100&page=${page}`)
+            if (repositories.some((r) => r.name.toLowerCase() === repo.toLowerCase())) return null
+            if (repositories.length < 100) break
+        }
+        return {action: {label: `Add ${repo} to jetdiff`, href: inst.html_url},
+            message: `jetdiff is installed on ${owner}, but not given ${owner}/${repo}: add the repository in the installation's settings, or add a token instead`}
+    } catch {
+        return {action: install, message: `GitHub has no such repository, or jetdiff's GitHub app is not installed on it: install it on ${owner}, or add a token instead`}
+    }
+}
 
 /** A list GitHub gives 100 a page, read up to `max` pages: {items, more}, `more` when the last page read was full. */
 async function paginate(path, max = 30, opts) {

@@ -348,7 +348,8 @@ a.btn { text-decoration: none; }
     .land-pitch { font-size: 24px; }
 }
 @media (max-width: 600px) {
-    .land-shot img { width: 62%; margin: 0 auto; border-radius: 18px; }
+    /* the phone screenshot, as wide as the text above it */
+    .land-shot img { border-radius: 14px; box-shadow: 0 10px 30px rgba(0, 0, 0, .3); }
 }
 .land p { margin: 0; }
 .land-form { display: flex; gap: 8px; }
@@ -369,6 +370,8 @@ a.btn { text-decoration: none; }
 .tl-partial { border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
 /* Retry, under a failed load's message */
 .retry { margin-top: 10px; }
+.err-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.err-actions .retry { margin-top: 0; }
 .land-list { display: flex; flex-direction: column; }
 .land-item { display: flex; flex-direction: column; gap: 1px; padding: 8px 10px; border-radius: 6px; text-decoration: none; color: var(--fg-strong); }
 .land-item:hover { background: var(--bg-hover); }
@@ -810,7 +813,10 @@ button.branch:hover, button.branch.open { background: var(--bg-hover); }
 .cmt-local .btn:disabled { opacity: .45; cursor: default; filter: none; }
 .cmt-err .btn { margin-left: 4px; color: var(--fg-strong); }
 .cmt-err > div + div { margin-top: 4px; }
-.land-local { display: flex; flex-direction: column; gap: 6px; }
+/* the start page's two ways in: GitHub, and this device's folders */
+.land-sec { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; }
+.land-sec h2 { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 12.5px; font-weight: 600; color: var(--fg-dim); text-transform: uppercase; letter-spacing: .05em; }
+.land-sec h2 .ic { width: 14px; height: 14px; }
 .tr-wait { cursor: default; font-size: 12px; }
 .tr-wait:hover { background: none; }
 .mdp-file { display: contents; }

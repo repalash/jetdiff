@@ -177,7 +177,8 @@ its instructions file (`CLAUDE.md`, `AGENTS.md`); the start page has it with a C
 Public repositories work without signing in (GitHub allows 60 requests an hour then; when they run out, a message
 offers to sign in). For private repositories, a
 higher limit and commits, either **Sign in with GitHub** (on jetdiff.com: it sees the repositories where the jetdiff
-app is installed, and its token renews itself), or paste a token in the settings (the gear in the title bar): a fine-grained token with *Contents:
+app is installed, and its token renews itself; a repository it cannot see says whether the app is not installed on its
+owner, or not given that repository, with a button to fix it), or paste a token in the settings (the gear in the title bar): a fine-grained token with *Contents:
 read* and *Pull requests: read and write* (write is only for Viewed), and *Contents: read and write* to commit edits and make branches;
 or a classic token with `repo`. The token stays in the browser's storage and is sent only to `api.github.com` (a
 token from Sign in with GitHub goes to this site once more, at sign-out, which revokes it at GitHub). Sign out and

@@ -85,7 +85,7 @@ async function typeInFile(page, text) {
 
 test('Open Folder shows its files in the Project tree, read per folder, .git left out; a file opens on its own', async ({page}) => {
     await page.goto('./')
-    await expect(page.locator('#land-folder-mode')).toContainText('saved to it as you type')
+    await expect(page.locator('#land-folder-mode')).toContainText('Edits are saved to the folder as you type')
     await makeFolder(page, 'demo', PROJECT)
     await openFolder(page, 'demo')
     await expect(page).toHaveURL(/\?folder=demo/)
@@ -538,7 +538,7 @@ test.describe('without the File System Access API', () => {
     test('a folder opens read-only, all its files at once: edits are downloaded, and leaving with edits not downloaded asks first', async ({page}) => {
         const dir = diskFolder('copy', {'README.md': '# Copy\n', 'src/a.ts': 'export const a = 1\n', 'src/b.ts': 'export const b = 2\n', '.git/HEAD': 'ref\n'})
         await page.goto('./')
-        await expect(page.locator('#land-folder-mode')).toContainText('This browser opens a folder read-only')
+        await expect(page.locator('#land-folder-mode')).toContainText('This browser opens folders read-only')
         const chooser = page.waitForEvent('filechooser')
         await page.locator('#land-folder').click()
         await (await chooser).setFiles(dir)

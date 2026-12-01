@@ -298,7 +298,9 @@ const errorText = (e) => e.detail ? `${e.message} (${e.detail})` : e.message
  */
 const failureHtml = (title, e, retry = true) => `${title}<div class="small">${esc(e.message)}</div>
     ${e.detail ? `<div class="dim small err-detail">${esc(e.detail)}</div>` : ''}
-    ${retry ? `<button type="button" class="btn btn-small retry">${typeof retry === 'string' ? retry : `${icons.refresh} Retry`}</button>` : ''}`
+    ${retry || e.action ? `<div class="err-actions">${e.action && /^https:\/\/github\.com\//.test(e.action.href)
+        ? `<a class="btn btn-small btn-primary" href="${esc(e.action.href)}" target="_blank" rel="noopener">${icons.github} ${esc(e.action.label)}</a>` : ''}${retry
+        ? `<button type="button" class="btn btn-small retry">${typeof retry === 'string' ? retry : `${icons.refresh} Retry`}</button>` : ''}</div>` : ''}`
 
 /** Makes the Retry button in `el` run `fn`. */
 function onRetry(el, fn) {
@@ -501,37 +503,42 @@ function showLanding(error = null, retry = null) {
             <div class="land-hero">
                 <div class="land-main">
                     <p class="land-pitch">Code changes in an IDE-style side-by-side diff.</p>
-                    <p class="dim">Open anything of GitHub's: a repository or a branch, to browse and edit its files and commit; a pull
-                    request, a commit or a compare, with a tree of the changed files, whole files with highlighting, the commits and the
-                    conversation. Or a folder of this device, to edit its files, or two to compare and merge. On any device, online or
-                    offline.</p>
-                    <form id="open-form" class="land-form">
-                        <input id="open-input" placeholder="A GitHub link: repository, branch, pull request, commit…" autocomplete="off" spellcheck="false" autofocus aria-label="A GitHub link">
-                        <button class="btn btn-primary" type="submit">Open</button>
-                    </form>
-                    <p class="dim small">Any github.com link to a repository, a branch or folder (<code>…/tree/main</code>), a file, a
-                    pull request, a commit or a compare (<code>…/compare/main...feature</code>); or <code>owner/repo</code>,
-                    <code>owner/repo#123</code>. Tab completes <code>https://github.com/</code> and repositories opened before.</p>
-                    ${error ? `<div class="land-error" id="land-error">${failureHtml(esc(error.title), error, !!retry && (error.retryLabel || true))}</div>` : ''}
-                    <div class="land-local">
+                    <p class="dim">Open a repository, a branch, a pull request, a commit or a compare from GitHub: a tree of the
+                    files, whole files with highlighting, the commits and the conversation, and edits committed back. Or folders of
+                    this device: edit them, or compare and merge two. On any device, online or offline.</p>
+                    <section class="land-sec" aria-labelledby="land-gh">
+                        <h2 id="land-gh">${icons.github} GitHub</h2>
+                        <form id="open-form" class="land-form">
+                            <input id="open-input" placeholder="A GitHub link, or owner/repo" autocomplete="off" spellcheck="false" autofocus aria-label="A GitHub link">
+                            <button class="btn btn-primary" type="submit">Open</button>
+                        </form>
+                        <p class="dim small">Any github.com link (a repository, a branch, a file, a pull request, a commit, a compare), or
+                        <code>owner/repo</code>, <code>owner/repo#123</code>. Tab completes <code>https://github.com/</code> and the
+                        repositories opened before.</p>
+                        ${error ? `<div class="land-error" id="land-error">${failureHtml(esc(error.title), error, !!retry && (error.retryLabel || true))}</div>` : ''}
+                        <div class="land-row">
+                            <button class="btn btn-ghost" id="land-signin" hidden>${icons.github} Sign in with GitHub</button>
+                            <button class="btn btn-ghost" id="land-token">${icons.lock} ${signedIn() ? 'Signed in with GitHub'
+                                : getToken() ? 'GitHub token saved: change' : 'Add a GitHub token (private repositories)'}</button>
+                        </div>
+                        <div class="land-examples"><span class="dim small">Try an example</span>${EXAMPLES.map(([pr, lang]) => {
+                            const [owner, repo, number] = pr.split('/')
+                            return `<a class="land-chip" href="${esc(prHref({owner, repo}, number))}">${esc(prKey({owner, repo}, number))}<span>${lang}</span></a>`
+                        }).join('')}</div>
+                    </section>
+                    <section class="land-sec" aria-labelledby="land-device">
+                        <h2 id="land-device">${icons.folder} This device</h2>
                         <div class="land-row">
                             <button class="btn" id="land-folder">${icons.folder} Open Folder…</button>
-                            <button class="btn btn-ghost" id="land-compare">${icons.sideBySide} Compare Folders…</button>
+                            <button class="btn" id="land-compare">${icons.sideBySide} Compare Folders…</button>
                         </div>
                         <p class="dim small" id="land-folder-mode">${canWriteFolders()
-                            ? 'A folder of this device: edit its files, saved to it as you type, or compare and merge two folders. You can also drop folders on this page. Nothing is uploaded: the browser may call it an upload, but the files stay on this device.'
-                            : 'This browser opens a folder read-only (it cannot write to one: no File System Access API, as in Firefox, Safari and every browser on iPhone): edit its files here and download them, or compare two folders. You can also drop folders on this page. Nothing is uploaded: the browser calls it an upload, but the files stay on this device.'}</p>
-                    </div>
-                    <div class="land-examples"><span class="dim small">Try an example</span>${EXAMPLES.map(([pr, lang]) => {
-                        const [owner, repo, number] = pr.split('/')
-                        return `<a class="land-chip" href="${esc(prHref({owner, repo}, number))}">${esc(prKey({owner, repo}, number))}<span>${lang}</span></a>`
-                    }).join('')}</div>
-                    <div class="land-row">
-                        <button class="btn btn-ghost" id="land-pack" title="An offline pack: a .zip of recorded pull requests (you can also drop it on this page)">${icons.download} Import offline pack (.zip)</button>
-                        <button class="btn btn-ghost" id="land-signin" hidden>${icons.github} Sign in with GitHub</button>
-                        <button class="btn btn-ghost" id="land-token">${icons.lock} ${signedIn() ? 'Signed in with GitHub'
-                            : getToken() ? 'GitHub token saved: change' : 'Add a GitHub token (private repositories)'}</button>
-                    </div>
+                            ? 'Edits are saved to the folder as you type. You can also drop folders on this page (two to compare them). Nothing is uploaded: the browser may call it an upload, but the files stay on this device.'
+                            : 'This browser opens folders read-only (it cannot write to one, as in Firefox, Safari and on iPhone): edit them here and download your edits. You can also drop folders on this page (two to compare them). Nothing is uploaded: the browser calls it an upload, but the files stay on this device.'}</p>
+                        <div class="land-row">
+                            <button class="btn btn-ghost" id="land-pack" title="An offline pack: a .zip of recorded pull requests (you can also drop it on this page)">${icons.download} Import offline pack (.zip)</button>
+                        </div>
+                    </section>
                     <div class="land-agent">
                         <div class="land-agent-head"><span class="dim small">For your AI agent: add this line to <code>CLAUDE.md</code> or <code>AGENTS.md</code></span>
                             <button class="btn btn-ghost btn-small" id="land-agent-copy">${icons.copy} Copy</button></div>
@@ -772,11 +779,12 @@ async function openSpec(target) {
         r = target.kind === 'repo' ? {branch: (await getRepo(target.owner, target.repo)).default_branch}
             : await resolveBranchSpec(target.owner, target.repo, target.spec)
     } catch (e) {
-        if (target.kind === 'repo' && e.status === 404) {
+        // a sign-in's own reason (installHint) says more
+        if (target.kind === 'repo' && e.status === 404 && !e.action) {
             return showLanding({title: `Could not open ${repoName(target)}`, message: `GitHub has no repository ${repoName(target)}, or it is private${
                 getToken() ? ' and the token has no access to it' : ': sign in or add a GitHub token'}`, detail: e.detail})
         }
-        return showLanding({title: `Could not open ${labelForTarget(target)}`, message: e.message || String(e), detail: e.detail}, () => route(true))
+        return showLanding({title: `Could not open ${labelForTarget(target)}`, message: e.message || String(e), detail: e.detail, action: e.action}, () => route(true))
     }
     if (!r) {
         return showLanding({title: 'This link opens nothing', message: `${repoName(target)} has no branch that ${target.spec} starts with: `
@@ -840,7 +848,7 @@ async function openTarget(target, file) {
         // a branch is not downloaded for offline use: the service worker has it only if it was opened before
         const offline = target.type === 'branch' && (e.network || e.stalled || e.status === 503)
             ? ' Offline, a branch opens only if it was opened on this device before: Download for offline saves pull requests, not branches.' : ''
-        return showLanding({title: `Could not open ${labelForTarget(target)}`, message: (e.message || String(e)) + offline, detail: e.detail}, reloadTarget)
+        return showLanding({title: `Could not open ${labelForTarget(target)}`, message: (e.message || String(e)) + offline, detail: e.detail, action: e.action}, reloadTarget)
     }
     if (id !== state.loadId) return
     // the change set is shown with its edits only: until then, a commit would put edits made on the previous head
