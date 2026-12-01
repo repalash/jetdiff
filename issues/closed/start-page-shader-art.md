@@ -6,3 +6,5 @@ the side-by-side viewer's divider draws (sbs.js), a slow light running along the
 fragment shader, colours from the page's variables, run only while it shows, a still frame where less motion is asked
 for, the frame's background where WebGL is missing) was written and set aside when the owner chose the illustration for
 now; ask for it, or write it again from this.
+
+Declined (owner): a drawn shader is not wanted; the start page keeps an image.
