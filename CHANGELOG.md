@@ -3,6 +3,11 @@
 What changed in each version of jetdiff deployed to [jetdiff.com](https://jetdiff.com). The version is
 `package.json`'s; a new feature raises the minor number, a fix the patch number (0.x while jetdiff is young).
 
+## 0.2.1 — 2026-12-01
+
+- The start page says what jetdiff is to returning visitors too: beside the recent list (under it on a narrow screen),
+  a short description, the illustration and a screenshot.
+
 ## 0.2.0 — 2026-12-01
 
 **Start page**

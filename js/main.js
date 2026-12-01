@@ -595,6 +595,21 @@ const emptyProjectsHtml = () => `
         <figure class="land-figure">${shotHtml()}<figcaption>A pull request in jetdiff</figcaption></figure>
     </div>`
 
+/**
+ * What jetdiff is, beside the lists of a returning visit: jetdiff.com is the site's front page too, so whoever lands on
+ * it with recents (or from a shared link) still learns what it does. Beside the lists on a wide screen, under them on a
+ * narrow one.
+ */
+const aboutHtml = () => `
+    <aside class="land-about" aria-labelledby="land-about-title">
+        <img class="land-art" src="./docs/welcome.webp" alt="" width="514" height="304" loading="lazy">
+        <h2 class="land-about-title" id="land-about-title">Code changes in an IDE-style side-by-side diff</h2>
+        <p class="land-help">GitHub pull requests, commits, compares, branches and whole repositories: a tree of the changes,
+        whole files with highlighting, the commits and the conversation, and edits committed back.</p>
+        <p class="land-help">Or folders of this device: edit them, or compare and merge two. Online or offline, on any device.</p>
+        <figure class="land-figure">${shotHtml(true)}<figcaption>A pull request in jetdiff</figcaption></figure>
+    </aside>`
+
 /** The Projects tab with projects: the link field and the actions over a search field and the lists (ProjectsTab). */
 const projectsHtml = () => `
     <div class="land-projects">
@@ -610,7 +625,8 @@ const projectsHtml = () => `
             <input id="land-search" type="search" placeholder="Search projects" autocomplete="off" spellcheck="false" aria-controls="land-lists"></label>
         <div class="land-lists" id="land-lists"></div>
         <p class="land-nothing dim" id="land-nothing" hidden>Nothing matches</p>
-    </div>`
+    </div>
+    ${aboutHtml()}`
 
 const customizeHtml = () => {
     const option = (v, label, on) => `<option value="${esc(v)}"${on ? ' selected' : ''}>${esc(label)}</option>`

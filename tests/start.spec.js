@@ -165,3 +165,11 @@ test('on a phone the sidebar folds into a row of tabs over the page, with nothin
     // the actions in one row under the link field
     expect(new Set(await tops('.land-actions > *')).size).toBe(1)
 })
+
+test('a returning visit, with recents, still says what jetdiff is and shows how it looks', async ({page}) => {
+    await page.addInitScript(() => localStorage.setItem('jd.recent', JSON.stringify([{key: 'repo=tokio-rs/tokio', label: 'tokio-rs/tokio', title: ''}])))
+    await page.goto('./')
+    await expect(page.locator('#land-lists .land-item')).toHaveCount(1)
+    await expect(page.locator('.land-about h2')).toHaveText('Code changes in an IDE-style side-by-side diff')
+    await expect(page.locator('.land-about .land-shot img')).toHaveAttribute('alt', /A pull request in jetdiff/)
+})
