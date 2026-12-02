@@ -3,6 +3,12 @@
 What changed in each version of jetdiff deployed to [jetdiff.com](https://jetdiff.com). The version is
 `package.json`'s; a new feature raises the minor number, a fix the patch number (0.x while jetdiff is young).
 
+## 0.3.1 — 2026-12-02
+
+- Back and Forward also remember where you were before Find (⌘F) jumped to a match, before each Find Next (Enter, F3,
+  ⌘G), Go to Line, the start or end of the file, and the matching brace, as IntelliJ does. The letters of a search
+  typed into Find are not places.
+
 ## 0.3.0 — 2026-12-02
 
 - Back and Forward (⌘[ and ⌘] on a Mac, Ctrl+Alt+← and → elsewhere) go through the places you were, as IntelliJ's

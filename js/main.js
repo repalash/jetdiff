@@ -5208,12 +5208,39 @@ function attachEditor(ed) {
     // a click that takes the caret to another line, or into another editor, is a navigation: Back comes here
     let before = null
     ed.onMouseDown((e) => { before = e.target.position ? currentPlace() : null })
+    // and the moves IntelliJ counts as navigation (FindUtil, SearchAgainAction, GotoLineAction, EditorActionUtil's text
+    // start and end, CodeBlockUtil's brace): Find from where it started, each Find Next or Previous, Go to Line, the
+    // text's start or end, the matching brace. Arrows, page keys and steps (F7) are not.
+    let prev = null, navKey = false, findStart = null
+    const find = ed.getContribution('editor.contrib.findController')?.getState()
+    find?.onFindReplaceStateChange((e) => { if (e.isRevealed && find.isRevealed) findStart = prev })
+    ed.getContainerDomNode().addEventListener('keydown', (e) => { navKey = isNavigationKey(e) }, true)
     ed.onDidChangeCursorPosition((e) => {
-        if (e.source !== 'mouse' || !before) return
-        const now = locationIn(ed)
-        if (now && !samePlace(before, now)) rememberPlace(before)
-        before = null
+        const now = locationIn(ed), from = prev
+        prev = now
+        if (e.source === 'mouse') {
+            if (before && now && !samePlace(before, now)) rememberPlace(before)
+            before = null
+            return
+        }
+        if (!from || !now || samePlace(from, now)) return
+        if (e.source === 'api' && find?.isRevealed && findStart) {
+            // Find's first jump, as its search is typed: from where it started; the jumps as more is typed are not places
+            rememberPlace(findStart)
+            findStart = null
+        } else if (e.source === 'code.jump' || (navKey && (e.source === 'api' || e.source === 'keyboard'))) rememberPlace(from)
+        navKey = false
     })
+}
+
+/** Whether the key event `e` is one of the editors' navigation keys: Find Next or Previous, the text's start or end, the matching brace. */
+function isNavigationKey(e) {
+    const mod = MAC ? e.metaKey : e.ctrlKey
+    if (e.key === 'F3' || (e.key === 'Enter' && e.target.closest?.('.find-widget'))) return true
+    if (MAC && e.metaKey && e.key.toLowerCase() === 'g') return true
+    if (mod && (e.key === 'Home' || e.key === 'End')) return true
+    if (MAC && e.metaKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) return true
+    return isAppKey(e, settings.keymap, 'editor.action.jumpToBracket')
 }
 
 /** The editor with the focus, else the last one that had it. */

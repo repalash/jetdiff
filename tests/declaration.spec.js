@@ -143,3 +143,35 @@ test('Back and Forward go through the places left by a click to another line and
     await page.keyboard.press('Control+Alt+ArrowLeft')
     await expect(page.locator('#tree .tr-file.sel')).toHaveAttribute('data-file', 'app/main.py')
 })
+
+test('Find, Find Next, Go to Line and the text\'s end are places for Back; the letters of a search and the arrow keys are not', async ({page}) => {
+    const text = Array.from({length: 80}, (_, i) => `line ${i}${i === 30 || i === 60 ? ' needle' : ''}`).join('\n') + '\n'
+    const {url} = fakePr(page.github, 913, [{filename: 'a.ts', old: text, new: text.replace('line 5\n', 'LINE 5\n')}])
+    await page.goto(url)
+    await ready(page)
+    const line = () => page.evaluate(() => window.monaco.editor.getEditors().find((e) => e.getContainerDomNode().closest('.sbs-right'))?.getPosition()?.lineNumber)
+    await page.locator('.sbs-right .view-line', {hasText: /^line\s2$/}).click()
+    // Find, typed letter by letter, jumps to line 31; Enter to the next match, line 61
+    await page.keyboard.press('Control+f')
+    await page.keyboard.type('needle', {delay: 30})
+    await expect.poll(line).toBe(31)
+    await page.keyboard.press('Enter')
+    await expect.poll(line).toBe(61)
+    await page.keyboard.press('Escape')
+    // the arrow keys: no place
+    await page.keyboard.press('ArrowDown')
+    // Go to Line 10, then the text's end
+    await page.keyboard.press('Control+g')
+    await page.keyboard.type('10')
+    await page.keyboard.press('Enter')
+    await expect.poll(line).toBe(10)
+    await expect(page.locator('.quick-input-widget')).toBeHidden()
+    await expect.poll(() => page.evaluate(() => !!document.activeElement.closest('.sbs-right'))).toBe(true)
+    await page.keyboard.press('Control+End')
+    await expect.poll(line).toBe(81)
+    // Back: line 10, line 62 (where Go to Line started), line 31 (before Find Next), line 3 (where Find started)
+    for (const want of [10, 62, 31, 3]) {
+        await page.keyboard.press('Control+Alt+ArrowLeft')
+        await expect.poll(line).toBe(want)
+    }
+})
