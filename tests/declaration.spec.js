@@ -111,3 +111,35 @@ test('TypeScript: the language service goes to a declaration in an imported file
     await expect(page.locator('#file-head')).toContainText('src/util.ts')
     await expect.poll(() => caret(page)).toBe('src/util.ts:2:17')
 })
+
+test('Back and Forward go through the places left by a click to another line and by opening another file, from the tree too', async ({page}) => {
+    const {url} = fakePr(page.github, 912, [MAIN, UTIL])
+    await page.goto(`${url}&file=app/main.py`)
+    await ready(page)
+    // a click on line 3, then on line 4: a click is a navigation
+    await page.locator('.sbs-right .view-line', {hasText: 'print(helper'}).click()
+    await page.keyboard.press('End')
+    await page.locator('.sbs-right .view-line', {hasText: 'print(compute'}).click()
+    // another file, from the tree: where the caret was is remembered
+    await page.locator('#tree .tr-file[data-file="app/util.py"]').click()
+    await expect(page.locator('#tree .tr-file.sel')).toHaveAttribute('data-file', 'app/util.py')
+    await page.locator('.sbs-right .view-line', {hasText: 'return x'}).click()
+    // Back with the focus in the editor: to main.py, line 4, where it was left
+    await page.keyboard.press('Control+Alt+ArrowLeft')
+    await expect(page.locator('#tree .tr-file.sel')).toHaveAttribute('data-file', 'app/main.py')
+    await expect.poll(() => caret(page)).toMatch(/^app\/main\.py:4:/)
+    // Back again: line 3, at its end
+    await page.keyboard.press('Control+Alt+ArrowLeft')
+    await expect.poll(() => caret(page)).toBe('app/main.py:3:17')
+    // Forward with the focus off the editors: the tree
+    await page.evaluate(() => document.activeElement.blur())
+    expect(await page.evaluate(() => !!document.activeElement.closest('.monaco-editor'))).toBe(false)
+    await page.keyboard.press('Control+Alt+ArrowRight')
+    await expect.poll(() => caret(page)).toMatch(/^app\/main\.py:4:/)
+    await page.keyboard.press('Control+Alt+ArrowRight')
+    await expect(page.locator('#tree .tr-file.sel')).toHaveAttribute('data-file', 'app/util.py')
+    // arrow keys are no navigation: Back skips them
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('Control+Alt+ArrowLeft')
+    await expect(page.locator('#tree .tr-file.sel')).toHaveAttribute('data-file', 'app/main.py')
+})

@@ -3,6 +3,12 @@
 What changed in each version of jetdiff deployed to [jetdiff.com](https://jetdiff.com). The version is
 `package.json`'s; a new feature raises the minor number, a fix the patch number (0.x while jetdiff is young).
 
+## 0.3.0 — 2026-12-02
+
+- Back and Forward (⌘[ and ⌘] on a Mac, Ctrl+Alt+← and → elsewhere) go through the places you were, as IntelliJ's
+  Navigate Back does: the file and the line you left when you opened another file, clicked to another line, or went to
+  a declaration (arrow keys and typing are not places). They work with the focus anywhere, not only in an editor.
+
 ## 0.2.5 — 2026-12-01
 
 - The start page's "Finding … on GitHub" message goes as soon as the branch is found, not seconds after it opened.

@@ -1007,7 +1007,7 @@ const state = {
     pristine: null, // the open file's text at the head
     editableLeft: false, // the left side of the file shown is editable too (two folders compared)
     leftPristine: null, // its text as read
-    back: [], // Go to Declaration's locations to go back to, and forward again
+    back: [], // the places Navigate Back goes to (rememberPlace), and Forward again
     forward: [],
     outside: null, // the file shown outside the changes (Go to Declaration): its location, with its language
     notes: [], // what the change set shown leaves out or could not read (changeSetNotices)
@@ -1167,6 +1167,11 @@ async function openTarget(target, file) {
     state.order = []
     state.index = -1
     state.shelfShown = null
+    // the places Back goes to are another change set's
+    if (!state.target || viewKey(state.target) !== viewKey(target)) {
+        state.back = []
+        state.forward = []
+    }
     state.target = target
     state.ready = false
     state.notes = []
@@ -2426,8 +2431,11 @@ async function openFileAt(i, push = true, keepScroll = false, land = 0) {
     const f = state.order[i]
     if (!f) return
     disarmStep()
-    // as in the IDE, leaving a file saves it
-    if (isLocal(state.cs) && f.path !== currentFile()?.path) saveFolder()
+    // as in the IDE, leaving a file saves it, and Back goes to where it was left
+    if (f.path !== currentFile()?.path) {
+        if (isLocal(state.cs)) saveFolder()
+        rememberPlace(currentPlace())
+    }
     const id = ++state.fileLoadId
     state.shelfShown = null
     state.index = i
@@ -5197,6 +5205,15 @@ function attachEditor(ed) {
     editors.add(ed)
     attachGoTo(state.monaco, ed, goToDeclaration)
     ed.onDidFocusEditorText(() => { state.lastEditor = ed })
+    // a click that takes the caret to another line, or into another editor, is a navigation: Back comes here
+    let before = null
+    ed.onMouseDown((e) => { before = e.target.position ? currentPlace() : null })
+    ed.onDidChangeCursorPosition((e) => {
+        if (e.source !== 'mouse' || !before) return
+        const now = locationIn(ed)
+        if (now && !samePlace(before, now)) rememberPlace(before)
+        before = null
+    })
 }
 
 /** The editor with the focus, else the last one that had it. */
@@ -5337,20 +5354,49 @@ async function searchRepository(word, ctx) {
     return found.flat()
 }
 
-async function jumpTo(loc, from) {
+// IntelliJ's Navigate Back and Forward (IdeDocumentHistoryImpl): where a navigation started is remembered when it took
+// the caret to another line or another file (a click in an editor, another file opened, Go to Declaration); arrow keys
+// and typing are not navigation. A place on the same file and line as the last one replaces it; at most 150 are kept
+// (its editor.navigation.history.stack.size).
+const HISTORY_LIMIT = 150
+// a step back or forward moves the caret too: it is no new place
+let historyMoving = false
+const samePlace = (a, b) => !!a && !!b && a.path === b.path && a.side === b.side && a.line === b.line
+
+/** The caret's place in the file shown: in the editor that has the focus, else the one shown. */
+function currentPlace() {
+    const ed = focusedEditor()
+    return locationIn(ed?.getContainerDomNode().checkVisibility?.() ? ed : mainEditor())
+}
+
+/** Remembers `from`, where a navigation started, for Back; a new place forgets the places forward. */
+function rememberPlace(from) {
+    if (historyMoving || !from) return
+    if (samePlace(state.back.at(-1), from)) state.back.pop()
     state.back.push(from)
+    if (state.back.length > HISTORY_LIMIT) state.back.shift()
     state.forward = []
+}
+
+async function jumpTo(loc, from) {
+    rememberPlace(from)
     await openLocation(loc)
 }
 
-/** Back (-1) to where Go to Declaration started, or forward (1) again. */
-function goBack(dir) {
+/** Navigate Back (-1) to where a navigation started, or Forward (1) again (its getTargetForwardInfo skips where the caret is). */
+async function goBack(dir) {
     const [from, to] = dir < 0 ? [state.back, state.forward] : [state.forward, state.back]
-    const loc = from.pop()
+    const here = currentPlace()
+    let loc = from.pop()
+    while (dir > 0 && loc && from.length && samePlace(loc, here)) loc = from.pop()
     if (!loc) return
-    const here = locationIn(focusedEditor())
     if (here) to.push(here)
-    openLocation(loc)
+    historyMoving = true
+    try {
+        await openLocation(loc)
+    } finally {
+        historyMoving = false
+    }
 }
 
 async function openLocation(loc) {
@@ -5705,6 +5751,12 @@ function onKey(e) {
         e.preventDefault()
         return applyDiff(apply === APPLY_LEFT ? 'R' : 'L')
     }
+    // Navigate Back and Forward with the focus off the editors (in them, Monaco runs them); ⌘[ is the browser's Back too
+    const nav = !e.target.closest?.('.monaco-editor') && [BACK, FORWARD].find((c) => isAppKey(e, settings.keymap, c))
+    if (nav) {
+        e.preventDefault()
+        return goBack(nav === BACK ? -1 : 1)
+    }
     // the editor font: Ctrl/⌘ + = − 0 (instead of zooming the page), or Alt+Shift+. / , as in the IDE
     if ((mod && !e.altKey && ['=', '+', '-', '_', '0'].includes(e.key)) || (e.altKey && e.shiftKey && (e.code === 'Period' || e.code === 'Comma'))) {
         e.preventDefault()
@@ -5778,8 +5830,8 @@ function actionItems() {
         shelfKey() && A('Shelf', openShelf, {ic: icons.shelf, sub: 'edits put aside'}),
         state.editableFile && A(state.editing ? 'Stop Editing' : 'Edit File', () => setEditing(!state.editing), {ic: icons.pencil}),
         A('Go to Declaration', () => goToDeclaration(), {hint: shortcut(s.keymap, DECLARATION), sub: 'the name at the caret'}),
-        A('Back', () => goBack(-1), {hint: shortcut(s.keymap, BACK), ic: icons.left, sub: 'to where Go to Declaration started'}),
-        A('Forward', () => goBack(1), {hint: shortcut(s.keymap, FORWARD), ic: icons.right}),
+        A('Back', () => goBack(-1), {hint: shortcut(s.keymap, BACK), ic: icons.left, sub: 'to where you were: the file and the line'}),
+        A('Forward', () => goBack(1), {hint: shortcut(s.keymap, FORWARD), ic: icons.right, sub: 'again, after Back'}),
         ...Object.entries(KEYMAPS).map(([k, name]) => A(`Keymap: ${name}`, () => setKeymapSetting(k), {toggle: s.keymap === k, sub: 'editor keys'})),
         A('Increase Font Size', () => changeFont(1), {hint: `${MOD}=`, sub: `editor, now ${fontSize()}px`}),
         A('Decrease Font Size', () => changeFont(-1), {hint: `${MOD}−`}),

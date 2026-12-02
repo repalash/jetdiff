@@ -151,7 +151,7 @@ in the title bar, switch to VS Code's keys). In the read-only sides the editing 
 | Action | macOS | Windows/Linux |
 | --- | --- | --- |
 | Go to Declaration | ⌘B, ⌘-click | Ctrl+B, Ctrl+click |
-| Back, Forward | ⌘[, ⌘] | Ctrl+Alt+←, Ctrl+Alt+→ |
+| Back, Forward (through the places the caret was: another file opened, a click to another line, Go to Declaration) | ⌘[, ⌘] | Ctrl+Alt+←, Ctrl+Alt+→ |
 | Duplicate Line or Selection | ⌘D | Ctrl+D |
 | Delete Line | ⌘⌫ | Ctrl+Y |
 | Move Line Up, Down | ⌥⇧↑, ⌥⇧↓ | Alt+Shift+↑, Alt+Shift+↓ (also Ctrl+Shift+↑, ↓) |
