@@ -13,10 +13,13 @@ export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '
 const NODE_MODULES = path.join(ROOT, 'node_modules')
 const HEADERS_MODULE = path.join(ROOT, 'worker/headers.js')
 
-/** The app's own files and folders, served as they are (sw.js is written: serviceWorker()). */
+/**
+ * The app's own files and folders, served as they are (sw.js is written: serviceWorker()); mcp/ is the MCP App's page,
+ * which the Worker reads from the assets for the MCP server and does not serve itself.
+ */
 export const FILES = [
     'index.html', '404.html', 'style.css', 'manifest.webmanifest', 'robots.txt', 'sitemap.xml', 'og.png',
-    'docs/hero.webp', 'docs/phone.webp', 'docs/welcome-light.webp', 'docs/welcome-dark.webp', 'js', 'icons',
+    'docs/hero.webp', 'docs/phone.webp', 'docs/welcome-light.webp', 'docs/welcome-dark.webp', 'js', 'icons', 'mcp',
 ]
 
 /**
@@ -29,10 +32,10 @@ export const SHELL_FILES = [
     './js/log.js', './js/palette.js', './js/markdown.js', './js/tooltip.js', './js/steps.js', './js/offline.js', './js/util.js',
     './js/update.js', './js/redirect.js', './js/support.js', './js/keymap.js', './js/goto.js', './js/declarations.js', './js/typescript.js',
     './js/folder.js', './js/apply.js', './js/ide-themes.js', './js/folding.js', './js/version.js', './js/theme-boot.js',
+    './js/targets.js', './js/embed.js',
     './icons/icon.svg', './icons/icon-small.svg', './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png',
 ]
 
-    './js/targets.js',
 // The ES modules the app imports by name (the import map), with all they import in turn
 const MODULES = ['shiki/core', 'shiki/engine/javascript', 'shiki/langs', 'markdown-it', 'dompurify', 'fflate']
 // Imported by a path under the package (an import map prefix): what is copied, and what the page loads on start

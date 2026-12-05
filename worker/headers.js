@@ -33,10 +33,16 @@ export function headersFile() {
     return '/vendor/*\n' + Object.entries(securityHeaders('', true)).map(([k, v]) => `  ${k}: ${v}\n`).join('')
 }
 
-/** The headers for a response of this content type; `document`: it answers a navigation. */
-export function securityHeaders(contentType, document = false) {
+/**
+ * The headers for a response of this content type; `document`: it answers a navigation. `frameAncestors`: the pages that
+ * may frame it (the app inside an MCP App, /embed); every other page may be framed by none.
+ */
+export function securityHeaders(contentType, document = false, frameAncestors = null) {
     const headers = {'x-content-type-options': 'nosniff', 'referrer-policy': 'strict-origin-when-cross-origin'}
     // also on a navigation's 304, which keeps the headers of the copy it revalidates otherwise
-    if (document || /^text\/html\b/i.test(contentType || '')) headers['content-security-policy'] = CONTENT_SECURITY_POLICY
+    if (document || /^text\/html\b/i.test(contentType || '')) {
+        headers['content-security-policy'] = frameAncestors?.length
+            ? CONTENT_SECURITY_POLICY.replace("frame-ancestors 'none'", `frame-ancestors ${frameAncestors.join(' ')}`) : CONTENT_SECURITY_POLICY
+    }
     return headers
 }

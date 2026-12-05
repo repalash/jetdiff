@@ -8,7 +8,7 @@
         "command": "node tools/build.mjs",
         "watch_dir": [
             "index.html", "404.html", "style.css", "manifest.webmanifest", "robots.txt", "sitemap.xml", "og.png",
-            "docs", "js", "icons", "sw.js", "worker", "package.json"
+            "docs", "js", "icons", "mcp", "sw.js", "worker", "package.json"
         ]
     },
     // npm start: on all interfaces, to try the app from a phone

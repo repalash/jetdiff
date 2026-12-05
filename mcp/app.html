@@ -1,0 +1,454 @@
+<!doctype html>
+<!--
+    jetdiff's MCP App: the ui:// resource of the open_in_jetdiff tool (worker/mcp.js), which the chat renders in its sandbox.
+    It frames jetdiff itself at /embed, from jetdiff's own origin (the resource's frameDomains), so the app keeps its URL,
+    storage, workers and Content Security Policy, and talks to the chat for it: the tool's result says what to open, the
+    chat's theme goes to the app, Full screen and Open on jetdiff.com go to the chat. The app and this page talk through a
+    MessagePort this page posts to jetdiff's origin only (js/embed.js). Everything is inline: the sandbox allows inline
+    scripts and styles, and nothing else unless declared.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>jetdiff</title>
+<style>
+    /* the chat's tokens (hostContext.styles), with Claude's values where a host gives none */
+    :root {
+        color-scheme: light dark;
+        --fg: var(--color-text-primary, light-dark(#141413, #faf9f5));
+        --fg2: var(--color-text-secondary, light-dark(#3d3d3a, #c2c0b6));
+        --fg3: var(--color-text-tertiary, light-dark(#73726c, #9c9a92));
+        --line: var(--color-border-tertiary, light-dark(rgb(31 30 29 / 15%), rgb(222 220 209 / 15%)));
+        --hover: light-dark(rgb(31 30 29 / 7%), rgb(222 220 209 / 9%));
+        --ring: var(--color-ring-info, light-dark(rgb(50 102 173 / 50%), rgb(128 170 221 / 50%)));
+        --inverse-bg: var(--color-background-inverse, light-dark(#141413, #faf9f5));
+        --inverse-fg: var(--color-text-inverse, light-dark(#ffffff, #141413));
+        --danger-bg: var(--color-background-danger, light-dark(#f7ecec, #602a28));
+        --danger-fg: var(--color-text-danger, light-dark(#7f2c28, #ee8884));
+        --info-bg: var(--color-background-info, light-dark(#d6e4f6, #253e5f));
+        --info-fg: var(--color-text-info, light-dark(#3266ad, #80aadd));
+        --radius: var(--border-radius-md, 8px);
+        --hair: var(--border-width-regular, 1px);
+        --font: var(--font-sans, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif);
+        --sm: var(--font-text-sm-size, 14px);
+        --xs: var(--font-text-xs-size, 12px);
+        --semibold: var(--font-weight-semibold, 600);
+        /* jetdiff's own colors, IntelliJ's (its panels, editor and lines), for the outline shown while it loads */
+        --ide-panel: light-dark(#f7f8fa, #2b2d30);
+        --ide-editor: light-dark(#ffffff, #1e1f22);
+        --ide-line: light-dark(#ebecf0, #393b40);
+        --ide-border: light-dark(#ebecf0, #1e1f22);
+        --ide-added: light-dark(#e9f4e5, #294436);
+        --ide-changed: light-dark(#e4ecfb, #2b3a55);
+        --h: 600px;
+    }
+    html[data-theme="light"] { color-scheme: light; }
+    html[data-theme="dark"] { color-scheme: dark; }
+    html, body { margin: 0; height: 100%; background: transparent; }
+    body { font: var(--sm)/1.4 var(--font); color: var(--fg); -webkit-font-smoothing: antialiased; overflow: hidden; }
+    button { font: inherit; }
+    svg { flex: none; }
+    [hidden] { display: none !important; }
+
+    .app { display: flex; flex-direction: column; box-sizing: border-box; height: var(--h);
+        padding: var(--safe-top, 0) var(--safe-right, 0) var(--safe-bottom, 0) var(--safe-left, 0); }
+    html[data-mode="fullscreen"] .app { height: 100vh; }
+
+    .bar { flex: none; display: flex; align-items: center; gap: 4px; height: 44px; padding: 0 6px 0 12px; min-width: 0;
+        border-bottom: var(--hair) solid var(--line); }
+    .logo { width: 20px; height: 20px; margin-right: 6px; }
+    .what { flex: 1; display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+    .label { font-weight: var(--semibold); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; max-width: 60%; }
+    .sub { color: var(--fg3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1 1 0; }
+    .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 30px; padding: 0 10px; border: 0;
+        border-radius: var(--radius); background: transparent; color: var(--fg2); font-size: var(--xs); white-space: nowrap; cursor: pointer;
+        transition: background-color .12s, color .12s; }
+    .btn:hover { background: var(--hover); color: var(--fg); }
+    .btn:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+    .btn.icon { width: 30px; padding: 0; }
+    .btn.primary { height: 34px; padding: 0 14px; background: var(--inverse-bg); color: var(--inverse-fg); font-weight: var(--semibold); }
+    .btn.primary:hover { background: var(--inverse-bg); opacity: .88; }
+    .btn.plain { height: 34px; padding: 0 14px; border: var(--hair) solid var(--line); }
+    .btn[hidden] { display: none; }
+    @media (max-width: 560px) { .bar .btn .txt { display: none; } .bar .btn { width: 30px; padding: 0; } .sub { display: none; } .label { max-width: none; } }
+    @media (pointer: coarse) { .bar { height: 52px; } .bar .btn { width: 44px; height: 44px; } .btn.primary, .btn.plain { height: 44px; } }
+
+    .stage { position: relative; flex: 1; min-height: 0; overflow: hidden; background: var(--ide-editor); }
+    iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; opacity: 0; transition: opacity .25s ease-out; }
+    .app[data-state="ready"] iframe { opacity: 1; }
+    .app:not([data-state="waiting"]):not([data-state="loading"]) .skeleton { display: none; }
+
+    /* jetdiff's layout while it loads: a title bar, the tree, two editors with changed lines */
+    .skeleton { position: absolute; inset: 0; display: grid; grid-template: 34px 1fr / 220px 1fr 1fr; background: var(--ide-editor); }
+    .sk-top { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; padding: 0 12px; background: var(--ide-panel);
+        border-bottom: 1px solid var(--ide-border); }
+    .sk-tree { padding: 12px 10px; background: var(--ide-panel); border-right: 1px solid var(--ide-border); overflow: hidden; }
+    .sk-pane { padding: 12px 0; overflow: hidden; }
+    .sk-pane + .sk-pane { border-left: 1px solid var(--ide-border); }
+    .sk-row { display: flex; align-items: center; height: 20px; padding: 0 12px; }
+    .sk-row.added { background: var(--ide-added); }
+    .sk-row.changed { background: var(--ide-changed); }
+    .sk-bar { height: 7px; border-radius: 4px; background: var(--ide-line); }
+    .sk-num { width: 14px; margin-right: 14px; opacity: .7; }
+    .skeleton::after { content: ""; position: absolute; inset: 0; pointer-events: none;
+        background: linear-gradient(100deg, transparent 30%, light-dark(rgb(255 255 255 / 55%), rgb(255 255 255 / 4%)) 50%, transparent 70%) 0 0 / 300% 100%;
+        animation: shimmer 1.6s linear infinite; }
+    @keyframes shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
+    @media (prefers-reduced-motion: reduce) { .skeleton::after { animation: none; } iframe { transition: none; } }
+    @media (max-width: 640px) { .skeleton { grid-template-columns: 1fr; } .sk-tree, .sk-pane + .sk-pane { display: none; } }
+    .status { position: absolute; z-index: 1; left: 50%; bottom: 18px; transform: translateX(-50%); max-width: calc(100% - 48px); padding: 6px 12px;
+        border-radius: 999px; background: var(--ide-panel); color: light-dark(#5a5d63, #9da0a8); font-size: var(--xs);
+        box-shadow: 0 1px 3px rgb(0 0 0 / 18%); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+    /* what went wrong, or why jetdiff cannot show here, with what to do */
+    .notice { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+        gap: 10px; padding: 24px; text-align: center; background: var(--color-background-primary, light-dark(#ffffff, #30302e)); overflow: auto; }
+    .notice[hidden] { display: none; }
+    .notice-icon { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--info-bg); color: var(--info-fg); }
+    .notice[data-kind="error"] .notice-icon { background: var(--danger-bg); color: var(--danger-fg); }
+    .notice h2 { margin: 4px 0 0; font-size: var(--font-heading-sm-size, 16px); font-weight: var(--semibold); line-height: 1.3; }
+    .notice p { margin: 0; max-width: 460px; color: var(--fg2); overflow-wrap: anywhere; }
+    .notice .hint { color: var(--fg3); font-size: var(--xs); }
+    .notice code { font: var(--xs)/1.4 var(--font-mono, ui-monospace, monospace); }
+    .notice-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 8px; }
+</style>
+</head>
+<body>
+<div class="app" id="app" data-state="waiting">
+    <header class="bar">
+        <svg class="logo" viewBox="0 0 128 128" aria-hidden="true">
+            <rect x="2" y="2" width="124" height="124" rx="29" fill="#1c242f" stroke="#3d4856"/>
+            <g fill="#374452"><rect x="16" y="16" width="42" height="96" rx="9"/><rect x="70" y="16" width="42" height="96" rx="9"/></g>
+            <path d="M26 31h18m-18 11h8m-8 54h17m36-65h19M79 96h18" fill="none" stroke="#6b7a8b" stroke-width="5" stroke-linecap="round"/>
+            <path d="M16 60H38C52 60 56 71 70 72L67 79H16Z" fill="#fc9638"/>
+            <path d="M43 79C63 79 66 62 79 51C86 45 92 43 101 43H112V79Z" fill="#2996f6"/>
+        </svg>
+        <div class="what"><span class="label" id="label">jetdiff</span><span class="sub" id="sub"></span></div>
+        <button type="button" class="btn" id="open" hidden>
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 2.5h4.5V7M13.5 2.5L7.5 8.5"/><path d="M12 9.5v3a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3"/></svg>
+            <span class="txt" id="open-text">Open on jetdiff.com</span>
+        </button>
+        <button type="button" class="btn icon" id="full" hidden aria-label="Full screen" title="Full screen">
+            <svg id="full-on" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 2.5h4v4M13.5 2.5L9 7M6.5 13.5h-4v-4M2.5 13.5L7 9"/></svg>
+            <svg id="full-off" hidden width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 6.5h-4v-4M9.5 6.5l4-4M2.5 9.5h4v4M6.5 9.5l-4 4"/></svg>
+        </button>
+    </header>
+    <main class="stage">
+        <div class="skeleton" id="skeleton" aria-hidden="true">
+            <div class="sk-top"><span class="sk-bar" style="width:90px"></span><span class="sk-bar" style="width:150px;opacity:.6"></span></div>
+            <div class="sk-tree" id="sk-tree"></div>
+            <div class="sk-pane" id="sk-left"></div>
+            <div class="sk-pane" id="sk-right"></div>
+            <div class="status" id="status" role="status">Opening jetdiff…</div>
+        </div>
+        <iframe id="frame" title="jetdiff" allow="clipboard-write"></iframe>
+        <section class="notice" id="notice" hidden role="alert">
+            <div class="notice-icon" id="notice-icon"></div>
+            <h2 id="notice-title"></h2>
+            <p id="notice-text"></p>
+            <p class="hint" id="notice-hint" hidden></p>
+            <div class="notice-actions">
+                <button type="button" class="btn primary" id="notice-open" hidden></button>
+                <button type="button" class="btn plain" id="notice-retry" hidden>Try again</button>
+            </div>
+        </section>
+    </main>
+</div>
+<script>
+(function () {
+    'use strict'
+    var $ = function (id) { return document.getElementById(id) }
+    var app = $('app'), frame = $('frame')
+    var ICONS = {
+        info: '<svg width="20" height="20" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M8 7.2v4M8 4.9v.1"/></svg>',
+        error: '<svg width="20" height="20" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.2l6.2 11H1.8z"/><path d="M8 6.6v3M8 11.4v.1"/></svg>',
+    }
+    var KINDS = {'pull request': 'Pull request', commit: 'Commit', compare: 'Compare', branch: 'Branch', folder: 'Folder', file: 'File', repository: 'Repository'}
+    // how long jetdiff has to answer once its page has loaded, and to load at all
+    var ANSWER_MS = 10000, LOAD_MS = 45000
+
+    var host = {capabilities: {}, context: {}}
+    var opened = null // what the tool opened: {url, embed, label, kind, origin}
+    var site = null // where jetdiff is now, on its own site (Open on jetdiff.com)
+    var port = null, answered = false, timer = 0, lastHeight = 0
+
+    // ---- JSON-RPC with the chat (postMessage to the parent: the host, or its sandbox, which passes messages on)
+    var nextId = 1, pending = {}
+    function send(message) { window.parent.postMessage(message, '*') }
+    function request(method, params) {
+        var id = nextId++
+        send({jsonrpc: '2.0', id: id, method: method, params: params || {}})
+        return new Promise(function (resolve, reject) { pending[id] = {resolve: resolve, reject: reject} })
+    }
+    function notify(method, params) { send({jsonrpc: '2.0', method: method, params: params || {}}) }
+
+    window.addEventListener('message', function (e) {
+        if (e.source !== window.parent) return
+        var m = e.data
+        if (!m || m.jsonrpc !== '2.0') return
+        if (m.method === undefined) {
+            var p = pending[m.id]
+            if (!p) return
+            delete pending[m.id]
+            if (m.error) p.reject(m.error)
+            else p.resolve(m.result)
+            return
+        }
+        if (m.id !== undefined) {
+            if (m.method === 'ping') return send({jsonrpc: '2.0', id: m.id, result: {}})
+            if (m.method === 'ui/resource-teardown') {
+                if (port) port.close()
+                return send({jsonrpc: '2.0', id: m.id, result: {}})
+            }
+            return send({jsonrpc: '2.0', id: m.id, error: {code: -32601, message: 'Method not found: ' + m.method}})
+        }
+        var params = m.params || {}
+        if (m.method === 'ui/notifications/tool-input' || m.method === 'ui/notifications/tool-input-partial') onInput(params.arguments || {})
+        else if (m.method === 'ui/notifications/tool-result') onResult(params)
+        else if (m.method === 'ui/notifications/tool-cancelled') onCancelled(params.reason)
+        else if (m.method === 'ui/notifications/host-context-changed') applyContext(params)
+    })
+
+    // ---- the chat's context: theme, styles, display mode, size
+    function applyContext(changes) {
+        var ctx = host.context = Object.assign({}, host.context, changes)
+        var root = document.documentElement
+        if (changes.theme === 'dark' || changes.theme === 'light') {
+            root.dataset.theme = changes.theme
+            if (port) port.postMessage({type: 'theme', theme: changes.theme})
+        }
+        var styles = changes.styles || {}
+        Object.keys(styles.variables || {}).forEach(function (k) {
+            if (/^--[\w-]+$/.test(k) && typeof styles.variables[k] === 'string') root.style.setProperty(k, styles.variables[k])
+        })
+        if (styles.css && typeof styles.css.fonts === 'string' && !$('host-fonts')) {
+            var s = document.createElement('style')
+            s.id = 'host-fonts'
+            s.textContent = styles.css.fonts
+            document.head.appendChild(s)
+        }
+        var inset = ctx.safeAreaInsets || {}
+        ;['top', 'right', 'bottom', 'left'].forEach(function (side) {
+            root.style.setProperty('--safe-' + side, (+inset[side] || 0) + 'px')
+        })
+        var full = ctx.displayMode === 'fullscreen'
+        root.dataset.mode = full ? 'fullscreen' : 'inline'
+        var modes = ctx.availableDisplayModes || []
+        $('full').hidden = modes.indexOf(full ? 'inline' : 'fullscreen') < 0 || app.dataset.state === 'notice' && !full
+        $('full-on').toggleAttribute('hidden', full)
+        $('full-off').toggleAttribute('hidden', !full)
+        $('full').setAttribute('aria-label', full ? 'Exit full screen' : 'Full screen')
+        $('full').title = full ? 'Exit full screen' : 'Full screen'
+        size()
+    }
+
+    // inline, an IDE wants room: the most the chat allows, up to 640 px (520 on a phone, where full screen is the way to
+    // work); a notice, only what it says
+    function size() {
+        if (document.documentElement.dataset.mode === 'fullscreen') return
+        var dims = host.context.containerDimensions || {}
+        var most = app.dataset.state === 'notice' ? 340 : host.context.platform === 'mobile' ? 520 : 640
+        var h = Math.round(dims.height || Math.min(dims.maxHeight || most, most))
+        document.documentElement.style.setProperty('--h', h + 'px')
+        if (h === lastHeight) return
+        lastHeight = h
+        notify('ui/notifications/size-changed', {width: Math.round(document.documentElement.clientWidth), height: h})
+    }
+
+    // ---- what to open
+    function shortLink(url) { return String(url || '').trim().replace(/^https?:\/\/(www\.)?github\.com\//i, '').replace(/[?#].*$/, '') }
+
+    function onInput(args) {
+        if (opened || typeof args.url !== 'string' || !args.url.trim()) return
+        $('label').textContent = shortLink(args.url) || 'jetdiff'
+        status('Opening ' + shortLink(args.url) + ' in jetdiff…')
+    }
+
+    function textOf(result) {
+        return (result.content || []).filter(function (c) { return c && c.type === 'text' }).map(function (c) { return c.text }).join('\n')
+    }
+
+    function onResult(result) {
+        if (result.isError) {
+            return showNotice('error', 'This link opens nothing', textOf(result) || 'jetdiff could not open it.', 'Ask again with a link to GitHub.')
+        }
+        var out = result.structuredContent || fromText(textOf(result))
+        var embed = out && parseUrl(out.embed)
+        if (!embed || !/^https?:$/.test(embed.protocol) || embed.pathname !== '/embed') {
+            return showNotice('error', 'jetdiff did not say what to open', 'The tool\'s result has no jetdiff link. Ask again, or open the link on GitHub.')
+        }
+        opened = {url: out.url, embed: embed.href, label: out.label || shortLink(out.url), kind: out.kind, origin: embed.origin}
+        site = opened.url
+        $('label').textContent = opened.label
+        $('sub').textContent = KINDS[opened.kind] || ''
+        frame.title = 'jetdiff: ' + opened.label
+        var name = parseUrl(opened.url).host
+        $('open-text').textContent = 'Open on ' + name
+        $('open').title = 'Open in jetdiff on ' + name
+        $('open').hidden = false
+        if (!framesAllowed(opened.origin)) {
+            return showNotice('info', 'jetdiff cannot show inside this chat',
+                'The chat has not allowed ' + name + ' to show here. It opens in your browser instead, at the same place.',
+                'In Claude, a custom connector\'s site shows once you allow it when Claude asks (where Claude offers it), in the next view it opens.')
+        }
+        load()
+    }
+
+    // the tool's text names the link where a host passes no structuredContent
+    function fromText(text) {
+        var m = /https?:\/\/\S+?\/\?\S+/.exec(text || '')
+        if (!m) return null
+        var u = parseUrl(m[0])
+        return u && {url: u.href, embed: u.origin + '/embed' + u.search}
+    }
+
+    function parseUrl(s) { try { return new URL(s) } catch (e) { return null } }
+
+    // the origins the chat lets this page frame (Claude reports them; a host that says nothing is tried)
+    function framesAllowed(origin) {
+        var csp = (host.capabilities.sandbox || {}).csp
+        if (!csp || !Array.isArray(csp.frameDomains)) return true
+        var o = parseUrl(origin)
+        return csp.frameDomains.some(function (d) {
+            if (d === origin) return true
+            var w = /^(https?):\/\/\*\.([^/:]+)(?::(\d+))?$/.exec(d)
+            return !!w && o.protocol === w[1] + ':' && o.hostname.slice(-w[2].length - 1) === '.' + w[2] && (o.port || '') === (w[3] || '')
+        })
+    }
+
+    function onCancelled(reason) {
+        if (opened && answered) return
+        showNotice('info', 'Not opened', reason ? 'The tool call was cancelled: ' + reason : 'The tool call was cancelled.')
+    }
+
+    // ---- jetdiff in its frame
+    function load() {
+        answered = false
+        if (port) port.close()
+        port = null
+        setState('loading')
+        status('Opening ' + opened.label + ' in jetdiff…')
+        var theme = document.documentElement.dataset.theme
+        frame.src = opened.embed + (theme ? '&theme=' + theme : '')
+        clearTimeout(timer)
+        timer = setTimeout(silent, LOAD_MS)
+    }
+
+    // each page jetdiff loads in the frame gets a port, sent to jetdiff's origin only: an error page gets nothing
+    frame.addEventListener('load', function () {
+        if (!opened || !frame.contentWindow) return
+        var channel = new MessageChannel()
+        if (port) port.close()
+        port = channel.port1
+        port.onmessage = onApp
+        frame.contentWindow.postMessage({jetdiff: 'connect'}, opened.origin, [channel.port2])
+        if (!answered) {
+            clearTimeout(timer)
+            timer = setTimeout(silent, ANSWER_MS)
+        }
+    })
+
+    function onApp(e) {
+        var m = e.data || {}
+        if (m.type === 'hello') {
+            answered = true
+            clearTimeout(timer)
+            var theme = document.documentElement.dataset.theme
+            if (theme) port.postMessage({type: 'theme', theme: theme})
+            setState('ready')
+        } else if (m.type === 'location' && typeof m.url === 'string') {
+            var u = parseUrl(m.url)
+            if (u && u.origin === opened.origin) site = u.href
+            // jetdiff's title ends with what it shows (… · owner/repo#12), which changes as the user moves on in it
+            var title = typeof m.title === 'string' ? m.title : ''
+            var shown = title.indexOf(' · ') > 0 && title.indexOf('jetdiff · ') !== 0 ? title.split(' · ').pop() : opened.label
+            $('label').textContent = shown
+            $('sub').textContent = shown === opened.label ? KINDS[opened.kind] || '' : ''
+        } else if (m.type === 'open-link' && typeof m.url === 'string' && /^https?:\/\//.test(m.url)) {
+            openLink(m.url)
+        }
+    }
+
+    // no answer: the browser refused to frame it (a host this server does not know), or it could not load
+    function silent() {
+        showNotice('error', 'jetdiff did not open here', 'Its page did not load inside the chat. It opens in your browser instead, at the same place.',
+            'If this keeps happening, the chat may not let jetdiff be framed.', true)
+    }
+
+    // ---- states
+    function setState(s) {
+        app.dataset.state = s
+        $('notice').hidden = s !== 'notice'
+        applyContext({})
+    }
+
+    function status(text) { $('status').textContent = text }
+
+    function showNotice(kind, title, text, hint, retry) {
+        clearTimeout(timer)
+        setState('notice')
+        var n = $('notice')
+        n.dataset.kind = kind
+        $('notice-icon').innerHTML = ICONS[kind]
+        $('notice-title').textContent = title
+        $('notice-text').textContent = text
+        $('notice-hint').textContent = hint || ''
+        $('notice-hint').hidden = !hint
+        var name = opened && parseUrl(opened.url).host
+        $('notice-open').hidden = !opened
+        $('notice-open').textContent = name ? 'Open on ' + name : ''
+        $('notice-retry').hidden = !retry
+    }
+
+    // ---- actions
+    function openLink(url) {
+        request('ui/open-link', {url: url}).catch(function () { /* declined by the user, or the chat cannot open links */ })
+    }
+
+    $('open').addEventListener('click', function () { openLink(site || opened.url) })
+    $('notice-open').addEventListener('click', function () { openLink(site || opened.url) })
+    $('notice-retry').addEventListener('click', function () { if (opened) load() })
+    $('full').addEventListener('click', function () {
+        var want = host.context.displayMode === 'fullscreen' ? 'inline' : 'fullscreen'
+        request('ui/request-display-mode', {mode: want}).then(function (r) {
+            if (r && r.mode) applyContext({displayMode: r.mode})
+        }).catch(function () {})
+    })
+
+    // ---- the outline jetdiff's layout shows while it loads
+    ;(function () {
+        function rows(el, n, seed, marks) {
+            var html = ''
+            for (var i = 0; i < n; i++) {
+                var w = 18 + (i * seed * 37) % 62
+                var cls = marks[i] ? ' ' + marks[i] : ''
+                html += '<div class="sk-row' + cls + '"><span class="sk-bar sk-num"></span><span class="sk-bar" style="width:' + w + '%"></span></div>'
+            }
+            el.innerHTML = html
+        }
+        var tree = ''
+        for (var i = 0; i < 12; i++) tree += '<div class="sk-row" style="padding-left:' + (12 + (i % 3) * 12) + 'px"><span class="sk-bar" style="width:' + (40 + (i * 29) % 45) + '%"></span></div>'
+        $('sk-tree').innerHTML = tree
+        rows($('sk-left'), 26, 3, {6: 'changed', 7: 'changed', 15: 'changed'})
+        rows($('sk-right'), 26, 3, {6: 'changed', 7: 'changed', 11: 'added', 12: 'added', 13: 'added', 15: 'changed'})
+    })()
+
+    // ---- the handshake
+    request('ui/initialize', {
+        protocolVersion: '2026-01-26',
+        appInfo: {name: 'jetdiff', version: 'JETDIFF_VERSION'},
+        appCapabilities: {availableDisplayModes: ['inline', 'fullscreen']},
+    }).then(function (r) {
+        host.capabilities = r.hostCapabilities || {}
+        notify('ui/notifications/initialized')
+        applyContext(r.hostContext || {})
+    }).catch(function () {
+        showNotice('error', 'jetdiff could not start', 'The chat did not answer its handshake.')
+    })
+    window.addEventListener('resize', size)
+})()
+</script>
+</body>
+</html>
