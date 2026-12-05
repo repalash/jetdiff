@@ -28,7 +28,10 @@ test('a pull request shows in the chat itself, under the strictest policy (no fr
     const {app} = chat
     await expect(app.locator('#title')).toHaveText(TITLE)
     await expect(app.locator('#pill')).toHaveText('Merged')
-    await expect(app.locator('#label')).toHaveText('repalash/threepipe#193')
+    // as jetdiff.com's title bar: the project, the number and title, the state
+    await expect(app.locator('#label')).toHaveText('threepipe')
+    await expect(app.locator('#ref')).toHaveText('#193')
+    await expect(app.locator('.mv-count')).toHaveCount(0)
     await expect(app.locator('.mv-tree .tr-file')).toHaveCount(5)
     await expect(app.locator('.mv-tree .tr-file.sel .tn')).toHaveText('CloudAuth.ts')
     await expect(app.locator('.mv-pos')).toHaveText('1/5')
@@ -128,6 +131,11 @@ test('inline on a phone, a card: what the link opened and its files; Show the di
     const {app} = chat
     await expect(app.locator('#mv')).toHaveAttribute('data-layout', 'card')
     await expect(app.locator('.mv-card-title')).toHaveText(TITLE)
+    // the header is what is open, the card its details
+    await expect(app.locator('#label')).toHaveText('threepipe')
+    await expect(app.locator('#ref')).toHaveText('#193')
+    await expect(app.locator('#title')).toBeHidden()
+    await expect(app.locator('.mv-card-meta')).not.toContainText('#193')
     await expect(app.locator('.mv-card-meta')).toContainText('5 files changed')
     await expect(app.locator('.mv-card-file')).toHaveCount(5)
     // as tall as the card, under the chat's cap; nothing wider than the phone
@@ -167,7 +175,8 @@ test('a branch\'s file from a GitHub link shows on its own, at its line, in the 
     const chat = await openChat(page, {url: `https://github.com/repalash/threepipe/blob/${PR_BRANCH}/src/index.ts#L1`})
     const frame = await shown(chat)
     const {app} = chat
-    await expect(app.locator('#label')).toHaveText(`repalash/threepipe:${PR_BRANCH}`)
+    await expect(app.locator('#label')).toHaveText('threepipe')
+    await expect(app.locator('#title')).toHaveText(PR_BRANCH)
     await expect(app.locator('.mv-side-title')).toHaveText('Project')
     await expect(app.locator('.mv-view-file.active .mv-file-head')).toContainText('src/index.ts')
     expect(await frame.evaluate(() => window.monaco.editor.getEditors().find((e) => e.getContainerDomNode().closest('.mv-file-ed')).getModel().getValue())).toBe('export const version = 1\n')

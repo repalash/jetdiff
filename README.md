@@ -358,8 +358,9 @@ access. jetdiff saves and pushes nothing. If Claude changes more, it shows the f
 On a Team or Enterprise plan, an Owner adds it in **Organization settings → Connectors** (**Add**, then the custom
 connector, type **Web**), and members connect it from their own connectors.
 
-**What works.** The viewer is drawn inside the conversation, from jetdiff's own code: a header with what is open (the
-title, and a pull request's state), **Open on jetdiff.com** (the same place, at the file shown, in a browser tab;
+**What works.** The viewer is drawn inside the conversation, from jetdiff's own code: a header with what is open, as
+jetdiff.com's title bar says it (the repository, the number and title, a pull request's state; the title alone for
+Claude's own change), **Open on jetdiff.com** (the same place, at the file shown, in a browser tab;
 Claude asks to confirm the link) and **Full screen** (Claude's side panel or full screen); the changed files, as a tree,
 and IntelliJ's side-by-side viewer with its curved connectors (or the unified view), highlighted as on the site, with
 Next and Previous Difference (F7 and Shift+F7, and pressed again at the last difference, into the next file),
@@ -369,7 +370,7 @@ On a phone, inline, it is a card: the title, the files with their added and remo
 which goes full screen (the files in a drawer, the unified view, as jetdiff on a phone). The tool takes a GitHub link
 (`…/pull/123`, `…/commit/<sha>`, `…/compare/main...dev`, `…/tree/<branch>/<folder>`, `…/blob/<branch>/<file>#L10`, a
 repository), `owner/repo#123`, `owner/repo` or a jetdiff link; or the agent's own change, as `patch` (a unified diff,
-git's format: its hunks show at their lines, the unchanged parts between them folded) and/or `files` (`[{path, before?,
+git's format: its hunks show at their lines, the lines it does not show folded) and/or `files` (`[{path, before?,
 after?}]`: no `before` is a new file, no `after` a deleted one), with a `title`; and optionally a `path` and a `line` to
 open a file at a line. The tool's description tells the model that what it sends costs output tokens: a link first, a
 patch for a big change, whole files only for small ones. A link the tool cannot read, or that GitHub does not show, says
@@ -407,8 +408,9 @@ Their results are text, in parts of at most 100,000 characters.
 - Full screen and the side panel are not offered everywhere. Where Claude's sandbox refuses web workers, the diff is
   computed on the page itself, which a very large file can make wait for a moment.
 - A local folder does not open by itself in a chat, but Claude can pass its changed files or `git diff`
-  (issues/open/mcp-local-folders.md). A patch alone shows only the lines its hunks have: the lines between them are
-  empty and folded, and edits there cannot go back as a patch (issues/open/mcp-patch-unknown-lines.md). The view draws
+  (issues/open/mcp-local-folders.md). A patch alone shows only the lines its hunks have: the lines it does not show
+  stay folded, unnumbered, and do not unfold; a selection across such a fold can still change them
+  (issues/open/mcp-patch-unknown-lines.md). The view draws
   once Claude has finished writing the tool's input, not while it writes (issues/open/mcp-review-loop.md). The viewer is
   no offline app inside Claude.
 

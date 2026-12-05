@@ -220,6 +220,8 @@ button.tag-note:hover { color: var(--fg-strong); }
     -webkit-mask: var(--wave-mask) var(--jd-wave-c, 0) 50% / 20px 8px repeat-x; mask: var(--wave-mask) var(--jd-wave-c, 0) 50% / 20px 8px repeat-x;
 }
 .sbs-fold.hover { --wave-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='8'%3E%3Cpath d='M0 1Q2.5 1 5 4Q7.5 7 10 7Q12.5 7 15 4Q17.5 1 20 1' fill='none' stroke='%23000' stroke-width='2'/%3E%3C/svg%3E"); }
+/* lines a patch did not show (folding.js installFixed): folded for good, nothing to click */
+.sbs-fold.fixed { cursor: default; }
 .jd-fold-hover .monaco-editor .view-lines, .jd-fold-hover .monaco-editor .margin { cursor: pointer; }
 .sbs-fold-margin { -webkit-mask-position: var(--jd-wave-m, 0) 50%; mask-position: var(--jd-wave-m, 0) 50%; }
 .uni-head { display: flex; flex-direction: column; align-items: stretch; height: auto; padding: 2px 8px; gap: 1px; }

@@ -106,6 +106,15 @@ export class UnchangedFolds {
         this._set(groups)
     }
 
+    /**
+     * Folds exactly the lines `ranges` ([{L: [s, e], R: [s, e]}], 0-based half-open, a side null for none) for good: the
+     * lines of a file that are not known (a patch's sides, which show only its hunks), which no click or caret
+     * expands, saying `title` on hover. Their lines then follow edits as other folds' do.
+     */
+    installFixed(ranges, title = '') {
+        this._set(ranges.map((r) => [{L: r.L, R: r.R, expanded: false, fixed: true, title, ids: {L: null, R: null}}]))
+    }
+
     /** No folds: the lines all shown. */
     clear() {
         if (this.active) this._set([])
@@ -113,7 +122,7 @@ export class UnchangedFolds {
 
     /** Expands a block: the next one nested in it (more context) shows, as a click on IntelliJ's fold does. */
     expand(block) {
-        if (block.expanded) return
+        if (block.expanded || block.fixed) return
         block.expanded = true
         this._apply()
     }
@@ -121,7 +130,7 @@ export class UnchangedFolds {
     /** Expands the folds that hide 0-based line `line` of `side`, as an editor expands the fold a caret goes into. */
     reveal(side, line) {
         const fold = this.foldAt(side, line)
-        if (!fold) return false
+        if (!fold || fold.block.fixed) return false
         for (const b of fold.group) if (b.ids[side] && this._has(b, side, line)) b.expanded = true
         this._apply()
         return true
@@ -152,7 +161,8 @@ export class UnchangedFolds {
         for (const group of this.groups) {
             const block = group.find((b) => b.ids[side] && !b.expanded)
             const r = block && model.getDecorationRange(block.ids[side])
-            if (!r || r.endLineNumber <= r.startLineNumber) continue
+            // a fold hides two lines at least, but one of the lines not known may be alone
+            if (!r || r.endLineNumber < r.startLineNumber + (block.fixed ? 0 : 1)) continue
             const s = r.startLineNumber - 1, e = r.endLineNumber
             out.push({s, e, top: s * lh - hidden, block, group})
             hidden += (e - s - 1) * lh
@@ -193,6 +203,7 @@ export class UnchangedFolds {
 
     /** Sets the hovered block (its waves drawn bolder on both sides, as IntelliJ's). */
     setHover(block) {
+        if (block?.fixed) block = null
         if (block === this.hover) return
         this.hover = block
         for (const side of ['L', 'R']) {
@@ -220,7 +231,7 @@ export class UnchangedFolds {
             const ed = this.eds[side]
             if (!ed.hasTextFocus()) continue
             const line = ed.getPosition().lineNumber - 1
-            for (const g of groups) for (const b of g) if (b[side] && b[side][0] <= line && line < b[side][1]) b.expanded = true
+            for (const g of groups) for (const b of g) if (!b.fixed && b[side] && b[side][0] <= line && line < b[side][1]) b.expanded = true
         }
     }
 
@@ -266,8 +277,9 @@ export class UnchangedFolds {
 
     _zone(acc, side, model, block) {
         const node = document.createElement('div'), margin = document.createElement('div')
-        node.className = margin.className = 'sbs-fold' + (block === this.hover ? ' hover' : '')
+        node.className = margin.className = 'sbs-fold' + (block === this.hover ? ' hover' : '') + (block.fixed ? ' fixed' : '')
         margin.classList.add('sbs-fold-margin')
+        if (block.title) node.title = margin.title = block.title
         const id = block.ids[side]
         const zone = {
             // after the line before the fold, wherever an edit moved it

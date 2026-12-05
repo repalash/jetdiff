@@ -228,20 +228,28 @@ function hunkLines(h) {
 
 /**
  * The two sides a patch shows of a file, its lines at their numbers and the lines it does not show empty:
- * {before, after, known: {before: Set, after: Set}} (0-based lines each side shows).
+ * {before, after, known: {before: Set, after: Set}, more} (0-based lines each side shows; `more`: the file likely goes
+ * on past its last hunk, whose context after it is as long as the patch's context, rather than shorter at the end).
  */
 export function sidesOf(file) {
     const A = [], B = [], kA = new Set(), kB = new Set()
+    let context = 0, tail = 0, eof = false
     for (const h of file.hunks) {
         let a = Math.max(0, h.oldStart - (h.oldLines ? 1 : 0)), b = Math.max(0, h.newStart - (h.newLines ? 1 : 0))
         while (A.length < a) A.push('')
         while (B.length < b) B.push('')
-        for (const {sign, line} of hunkLines(h)) {
+        const lines = hunkLines(h)
+        const lead = lines.findIndex((l) => l.sign !== ' ')
+        if (a > 0) context = Math.max(context, lead)
+        tail = lines.length - 1 - lines.findLastIndex((l) => l.sign !== ' ')
+        for (const {sign, line} of lines) {
             if (sign !== '+') { A[a] = line; kA.add(a++) }
             if (sign !== '-') { B[b] = line; kB.add(b++) }
         }
+        eof = lines.at(-1)?.line.endsWith(NO_EOL)
     }
-    return {before: file.status === 'added' ? null : linesText(A), after: file.status === 'removed' ? null : linesText(B), known: {before: kA, after: kB}}
+    const more = file.hunks.length > 0 && !eof && tail > 0 && tail >= (context || 3)
+    return {before: file.status === 'added' ? null : linesText(A), after: file.status === 'removed' ? null : linesText(B), known: {before: kA, after: kB}, more}
 }
 
 /**

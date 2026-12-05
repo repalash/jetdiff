@@ -49,6 +49,7 @@ export class SideBySideViewer {
         this.onApply = null // (change index, side applied to, append)
         this.hover = null // the arrow under the pointer: {i, to}
         this.collapse = false // Collapse Unchanged Fragments
+        this.unknown = null // the lines not known, folded for good (setUnknownLines)
 
         container.innerHTML = `
             <div class="sbs">
@@ -161,7 +162,7 @@ export class SideBySideViewer {
             const hit = this._arrowAt(e.offsetX, e.offsetY, e.pointerType !== 'mouse')
             const fold = hit ? null : this._foldAt(e.offsetX, e.offsetY)
             this.folds.setHover(fold?.block ?? null)
-            cv.style.cursor = hit || fold ? 'pointer' : ''
+            cv.style.cursor = hit || (fold && !fold.block.fixed) ? 'pointer' : ''
             if (hit?.i === this.hover?.i && hit?.to === this.hover?.to) return
             unhover()
             if (!hit) return
@@ -349,8 +350,19 @@ export class SideBySideViewer {
      * added or deleted file, which has none, nor with no highlighting, where IntelliJ has no changes to fold around.
      */
     _fold(keep) {
-        if (this.collapse && !this.one && this.highlight !== 'none') this.folds.install(this.changes, keep)
+        // the lines not known stay folded, whatever the toggle says; once in place they follow edits themselves
+        if (this.unknown) {
+            if (!keep || !this.folds.active) this.folds.installFixed(this.unknown.ranges, this.unknown.title)
+        } else if (this.collapse && !this.one && this.highlight !== 'none') this.folds.install(this.changes, keep)
         else this.folds.clear()
+    }
+
+    /**
+     * The lines of the next models that are not known ({ranges: [{L, R}], title}, see UnchangedFolds.installFixed), or
+     * null: those fold for good in place of the unchanged ones. Set before setModels.
+     */
+    setUnknownLines(unknown) {
+        this.unknown = unknown?.ranges.length ? unknown : null
     }
 
     /** The y of fractional 0-based line `line` of `side` in its editor's content, the folds counted. */

@@ -53,10 +53,15 @@
     .mv-bar { flex: none; display: flex; align-items: center; gap: 4px; height: 40px; padding: 0 6px 0 10px; min-width: 0;
         border-bottom: 1px solid var(--border); }
     .mv-logo { flex: none; width: 20px; height: 20px; margin-right: 6px; }
-    .mv-what { flex: 1; display: flex; align-items: baseline; gap: 8px; min-width: 0; }
-    .mv-title { color: var(--fg-strong); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; }
-    .mv-label { color: var(--fg-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1 1 0; min-width: 0; }
-    .mv-pill { flex: none; align-self: center; font-size: 11px; padding: 1px 8px; border-radius: 10px; font-weight: 500; }
+    /* what is open, as jetdiff.com's title bar says it: the project, then the reference and title, then the state */
+    .mv-what { flex: 1; display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .mv-project { flex: none; max-width: 40%; color: var(--fg-strong); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .mv-name { display: flex; align-items: baseline; gap: 6px; min-width: 0; flex: 0 1 auto; }
+    .mv-ref { flex: none; color: var(--fg-dim); white-space: nowrap; }
+    .mv-title { color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+    /* with no project (the agent's own change), the title is what is open */
+    .mv-project[hidden] + .mv-name .mv-title { color: var(--fg-strong); font-weight: 500; }
+    .mv-pill { flex: none; font-size: 11px; padding: 1px 8px; border-radius: 10px; font-weight: 500; }
     .mv-pill[data-state="open"] { background: #1f3d2a; color: #8bd49c; }
     .mv-pill[data-state="draft"] { background: #333333; color: #aaaaaa; }
     .mv-pill[data-state="merged"] { background: #33274a; color: #c3a6ff; }
@@ -70,20 +75,24 @@
     .mv-act:hover { background: var(--bg-hover); }
     .mv-act:focus-visible, .mv-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
     .mv-act.icon { padding: 0; }
-    .mv-act.send { background: var(--accent); color: var(--on-accent); font-weight: 500; }
+    .mv-act svg { pointer-events: none; }
+    /* Send: jetdiff's main action (style.css .btn-primary), as small as its buttons in a toolbar (.btn-small) */
+    .mv-act.send { height: 26px; padding: 0 10px; margin-right: 4px; border-radius: 6px; background: var(--accent); color: var(--on-accent); font-weight: 500; }
+    .mv-act.send svg { width: 14px; height: 14px; }
     .mv-act.send:hover { background: var(--accent); filter: brightness(1.1); }
     .mv-act.send:disabled { background: none; color: var(--fg-dim); cursor: default; filter: none; }
     .mv-act svg { flex: none; }
-    @media (max-width: 560px) { .mv-act .txt, .mv-label { display: none; } .mv-act { padding: 0; } }
-    /* the card says the title: the header names what is open */
-    .mv[data-layout="card"][data-state="ready"] .mv-title { display: none; }
-    .mv[data-layout="card"][data-state="ready"] .mv-label { display: block; flex: 0 1 auto; color: var(--fg-strong); font-weight: 600; }
-    .mv[data-layout="card"][data-state="ready"] .mv-pill { order: 1; }
-    @media (pointer: coarse) { .mv-bar { height: 48px; } .mv-act { min-width: 44px; height: 44px; } }
+    @media (max-width: 560px) { .mv-act:not(.send) .txt { display: none; } .mv-act:not(.send) { padding: 0; } .mv:not([data-layout="card"]) .mv-project { display: none; } }
+    /* the card's header is what is open (a link's project and reference, or the change's title); its body the details */
+    .mv[data-layout="card"][data-state="ready"][data-source="link"] .mv-title { display: none; }
+    @media (pointer: coarse) { .mv-bar { height: 44px; } .mv-act { min-width: 40px; height: 40px; } .mv-act.send { height: 32px; min-width: 0; } }
 
     .mv-stage { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--ed-bg); }
     .mv-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-    .mv-view > .mv-ide { flex: 1; min-height: 0; }
+    /* the toolbar and the editors' headers on the panels' color, the code on the editor's, as on jetdiff.com */
+    .mv-view > .mv-ide { flex: 1; min-height: 0; background: var(--bg); }
+    /* a deleted file's one editor takes the width, as an added file's does (style.css keeps the left side at half) */
+    .mv-ide .sbs.one-L .sbs-left { width: 100%; }
     .mv-ide .side { width: 280px; }
     @media (max-width: 1000px) { .mv-ide .side { width: 240px; } }
 
@@ -168,7 +177,7 @@
             <path d="M16 60H38C52 60 56 71 70 72L67 79H16Z" fill="#fc9638"/>
             <path d="M43 79C63 79 66 62 79 51C86 45 92 43 101 43H112V79Z" fill="#2996f6"/>
         </svg>
-        <div class="mv-what"><span class="mv-title" id="title">jetdiff</span><span class="mv-pill" id="pill" hidden></span><span class="mv-label" id="label"></span></div>
+        <div class="mv-what"><span class="mv-project" id="label" hidden></span><span class="mv-name"><span class="mv-ref" id="ref" hidden></span><span class="mv-title" id="title">jetdiff</span></span><span class="mv-pill" id="pill" hidden></span></div>
         <button type="button" class="mv-act send" id="send" hidden>
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 8l11-5.5-4 11-2-4.5z"/><path d="M7.5 9l6-6.5"/></svg>
             <span class="txt" id="send-text">Send to chat</span>
@@ -215,7 +224,6 @@
         info: '<svg width="20" height="20" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M8 7.2v4M8 4.9v.1"/></svg>',
         error: '<svg width="20" height="20" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.2l6.2 11H1.8z"/><path d="M8 6.6v3M8 11.4v.1"/></svg>',
     }
-    const KINDS = {'pull request': 'Pull request', commit: 'Commit', compare: 'Compare', branch: 'Branch', folder: 'Folder', file: 'File', repository: 'Repository'}
     // inline, an IDE wants room: the most the chat allows, up to this; a phone shows a card instead, as tall as it is
     const INLINE_MAX = 600, PHONE_INLINE_MAX = 520, NOTICE_HEIGHT = 340, CARD_GUESS = 330
     // how long the viewer's modules have to load
@@ -369,7 +377,6 @@
             if (!hasContent(input)) return showNotice('error', 'The changes did not reach the view', 'The chat did not pass the tool\'s input to it. Ask again.')
             opened = {content: input, label: out?.label || 'Changes', kind: 'changes'}
             $('title').textContent = opened.label
-            $('label').textContent = ''
             return start()
         }
         const url = parseUrl(out?.url)
@@ -381,7 +388,6 @@
         notify('notifications/tools/list_changed')
         site = opened.url
         $('title').textContent = opened.label
-        $('label').textContent = KINDS[opened.kind] || ''
         const name = url.host
         $('open-text').textContent = `Open on ${name}`
         $('open').title = `Open in jetdiff on ${name}${mv.dataset.layout === 'card' ? '' : ', to edit'}`
@@ -427,9 +433,14 @@
                     return r?.mode === 'fullscreen'
                 },
                 expandInline: () => { expanded = true; layout() },
-                info: ({title, label, state, stateLabel}) => {
+                info: ({project, projectTitle, ref, title, state, stateLabel}) => {
+                    $('label').textContent = project
+                    $('label').title = projectTitle
+                    $('label').hidden = !project
+                    $('ref').textContent = ref
+                    $('ref').hidden = !ref
                     $('title').textContent = title
-                    $('label').textContent = label
+                    mv.dataset.source = project ? 'link' : 'content'
                     $('pill').hidden = !state
                     $('pill').dataset.state = state || ''
                     $('pill').textContent = stateLabel || ''

@@ -82,12 +82,14 @@ test('the agent\'s change as files: shown from the tool\'s input, as data (never
     const frame = await shown(chat)
     const {app} = chat
     await expect(app.locator('#title')).toHaveText(`Greet with a mark ${evil}`)
-    await expect(app.locator('#label')).toHaveText('4 files')
+    // no project: the title alone names it, and the count is the tree's root only
+    await expect(app.locator('#label')).toBeHidden()
+    await expect(app.locator('.mv-tree .tr-dir').first()).toContainText('4 files')
     await expect(app.locator('#open')).toBeHidden()
     await expect(app.locator('.mv-github')).toBeHidden()
     await expect(app.locator('.mv-tree .tr-file')).toHaveCount(4)
-    // the first file of the tree's order, Before and After
-    await expect(app.locator('.mv-tree .tr-file.sel')).toHaveAttribute('data-file', 'docs/old.md')
+    // the first file of the tree's order with a new side (docs/old.md, deleted, is first)
+    await expect(app.locator('.mv-tree .tr-file.sel')).toHaveAttribute('data-file', 'src/answer.js')
     await app.locator('.mv-tree .tr-file[data-file="src/greet.js"]').click()
     await expect(app.locator('.mv-view-sbs.active .sbs-head-left')).toContainText('Before')
     await expect(app.locator('.mv-view-sbs.active .sbs-head-right')).toContainText('After')
@@ -146,6 +148,58 @@ test('the agent\'s change as a patch alone: its hunks at their lines, the unchan
     const loose = await callViewTool(page, 'jetdiff_get_edits')
     expect(loose.text).toContain('git apply --unidiff-zero')
     expect(gitApply({'src/long.txt': after}, diffOf(loose.text), ['--unidiff-zero'])['src/long.txt']).toBe(after.replace('line 11\n', 'my line 11\n').replace('line 13\n', 'end line 13\n'))
+})
+
+test('a patch alone: the lines it does not show fold for good, unnumbered, in both views; no click unfolds them', async ({page}) => {
+    const full = Array.from({length: 100}, (_, i) => `line ${i + 1}`)
+    const after = full.map((l, i) => i === 9 ? 'line 10 changed' : i === 79 ? 'line 80 changed' : l)
+    const chat = await openChat(page, {patch: fileDiff('src/long.txt', full.join('\n') + '\n', after.join('\n') + '\n')})
+    const frame = await shown(chat)
+    const {app} = chat
+    // the lines each editor shows: the hunks' (7–13 and 77–83), none of the empty ones between or after them
+    const visible = (sel) => frame.evaluate(`(${editorIn})(${JSON.stringify(sel)}).getVisibleRanges()
+        .flatMap((r) => Array.from({length: r.endLineNumber - r.startLineNumber + 1}, (_, i) => r.startLineNumber + i))`)
+    const HUNKS = [7, 8, 9, 10, 11, 12, 13, 77, 78, 79, 80, 81, 82, 83]
+    await expect.poll(() => visible('.sbs-right')).toEqual(HUNKS)
+    expect(await visible('.sbs-left')).toEqual(HUNKS)
+    // a wave in their place, before, between and after the hunks, which a click leaves folded
+    await expect(app.locator('.sbs-right .sbs-fold.fixed:not(.sbs-fold-margin)')).toHaveCount(3)
+    await app.locator('.sbs-right .sbs-fold.fixed:not(.sbs-fold-margin)').nth(1).click({force: true})
+    await app.locator('.mv-fold').click()
+    expect(await visible('.sbs-right')).toEqual(HUNKS)
+    // the unified view: the same lines, its line numbers only theirs
+    await app.locator('.mv-uni-btn').click()
+    await expect(app.locator('.mv-view-uni.active')).toBeVisible()
+    await expect.poll(() => visible('.mv-uni-ed')).toEqual(HUNKS)
+    const numbers = (await app.locator('.mv-view-uni .editor.modified .line-numbers').allTextContents()).map(Number).filter(Boolean)
+    expect(numbers.every((n) => HUNKS.includes(n))).toBe(true)
+    await expect(app.locator('.mv-view-uni .sbs-fold.fixed:not(.sbs-fold-margin)')).toHaveCount(3)
+})
+
+test('a deleted file shows only its lines, as removed, and an added file only its own, in either view: no empty line as a change', async ({page}) => {
+    const chat = await openChat(page, {files: FILES})
+    const frame = await shown(chat)
+    const {app} = chat
+    // the lines a side's bands cover, by line
+    const bands = (sel) => frame.evaluate(`(${editorIn})(${JSON.stringify(sel)}).getModel().getAllDecorations()
+        .filter((d) => /^dl-/.test(d.options.className || '')).map((d) => [d.range.startLineNumber, d.range.endLineNumber])`)
+    for (const view of ['sbs', 'uni']) {
+        await app.locator(`.mv-${view}-btn`).click()
+        await app.locator('.mv-tree .tr-file[data-file="docs/old.md"]').click()
+        await expect(app.locator('.mv-loading')).not.toHaveClass(/\bon\b/)
+        // one editor, the side-by-side viewer's, whatever the view
+        await expect(app.locator('.mv-view-sbs.active > :first-child')).toHaveClass(/\bone-L\b/)
+        await expect(app.locator('.mv-view-uni')).not.toHaveClass(/\bactive\b/)
+        await expect(app.locator('.mv-diff-count')).toHaveText('1 difference')
+        expect(await bands('.sbs-left')).toEqual([[1, 1]])
+        await app.locator('.mv-tree .tr-file[data-file="src/answer.js"]').click()
+        await expect(app.locator('.mv-loading')).not.toHaveClass(/\bon\b/)
+        await expect(app.locator('.mv-view-sbs.active > :first-child')).toHaveClass(/\bone-R\b/)
+        expect(await bands('.sbs-right')).toEqual([[1, 1]])
+        // a modified file in the unified view is Monaco's unified diff
+        await app.locator('.mv-tree .tr-file[data-file="src/greet.js"]').click()
+        await expect(app.locator(view === 'sbs' ? '.mv-view-sbs.active' : '.mv-view-uni.active')).toBeVisible()
+    }
 })
 
 test('the user\'s edits as a unified diff that git apply applies to the agent\'s files, Undo, and empty when there are none', async ({page}) => {
@@ -327,7 +381,9 @@ test('the agent\'s change on a phone: a card with its title and files; jetdiff_s
     await shown(chat)
     const {app} = chat
     await expect(app.locator('#mv')).toHaveAttribute('data-layout', 'card')
-    await expect(app.locator('.mv-card-title')).toHaveText('Greet with a mark')
+    // the header is the change's title; the card has its details, without the title again
+    await expect(app.locator('#title')).toHaveText('Greet with a mark')
+    await expect(app.locator('.mv-card-title')).toBeHidden()
     await expect(app.locator('.mv-card-meta')).toHaveText(/^3 files changed\+\d+ −\d+$/)
     await expect(app.locator('.mv-card-file')).toHaveCount(3)
     expect((await callViewTool(page, 'jetdiff_show', {path: 'src/greet.js', line: 2})).text).toBe('The view is a card on the user\'s phone: it opens src/greet.js at line 2 when they open the diff.')

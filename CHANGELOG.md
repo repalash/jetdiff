@@ -3,6 +3,19 @@
 What changed in each version of jetdiff deployed to [jetdiff.com](https://jetdiff.com). The version is
 `package.json`'s; a new feature raises the minor number, a fix the patch number (0.x while jetdiff is young).
 
+## 0.6.1 — 2026-12-05
+
+- jetdiff in Claude looks more like jetdiff.com: the header names what is open as the site's title bar does (the
+  repository, the pull request's number and title, its state; just the title for Claude's own change), with no cut-off
+  name. The number of files shows once, in the tree. On a phone, the card's header is what is open and the card has
+  the details, and the diff starts closer to the top.
+- A change given as a patch no longer shows the lines it does not have as empty numbered lines: they stay folded, with
+  no numbers, in both views.
+- A deleted file shows only its removed lines, and an added file only its added ones, in the unified view too (no
+  empty line marked as a change). The viewer opens on the first file that has new content rather than on a deleted
+  one.
+- Send to Claude is the size of jetdiff's other buttons, and the toolbar and file headers have the site's colors.
+
 ## 0.6.0 — 2026-12-05
 
 - In Claude, jetdiff is where you review Claude's own changes before they are committed: Claude can open its change in

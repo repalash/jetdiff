@@ -28,7 +28,7 @@ they are, and the build only copies them, with the libraries from `node_modules`
 | `js/github.js`, `js/targets.js` | GitHub API, snapshots and packs as a data source; the target URLs (`?folder=` too), parsed in `js/targets.js`, which the Worker imports too (no browser API there) |
 | `js/folder.js` | local folders as a data source: the File System Access API (read and write) or a webkitdirectory input (a read-only copy), the edits' saving, and two folders compared |
 | `js/sbs.js` | the side-by-side viewer (two editors, connectors, the apply arrows and the folds' waves in the gutter) |
-| `js/folding.js` | Collapse Unchanged Fragments in the side-by-side viewer, as IntelliJ's FoldingModelSupport: the folds (Monaco's hidden areas, a view zone in place of each), their lines through edits, the line ↔ y mapping the divider and synced scrolling use |
+| `js/folding.js` | Collapse Unchanged Fragments in the side-by-side viewer, as IntelliJ's FoldingModelSupport: the folds (Monaco's hidden areas, a view zone in place of each), their lines through edits, the line ↔ y mapping the divider and synced scrolling use; and the folds for good of lines not known (a patch's sides, in the MCP App) |
 | `js/apply.js` | applying a difference to the other side, as IntelliJ's diff does: the edit of a change (replace, append, the lines selected), the changes a selection is in, the arrows of Monaco's diff editor (the unified and aligned views) |
 | `js/steps.js` | Next and Previous Difference: where a step goes on from, the caret, centring (the side-by-side and unified views share it) |
 | `js/editor.js` | Monaco and Shiki loading, themes, languages (and their comment syntax) |

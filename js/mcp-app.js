@@ -176,7 +176,6 @@ class Viewer {
                         <button type="button" class="tb-btn mv-expand" title="Expand All">${icons.expand}</button>
                         <button type="button" class="tb-btn mv-collapse-all" title="Collapse All">${icons.collapse}</button>
                         <span class="spacer"></span>
-                        <span class="viewed-count mv-count"></span>
                     </div>
                     <div class="tree mv-tree"></div>
                 </aside>
@@ -288,7 +287,6 @@ class Viewer {
         this._card()
         this.$('.mv-github').hidden = !!this.content
         this.$('.mv-side-title').textContent = this.project ? 'Project' : 'Changes'
-        this.$('.mv-count').textContent = this.project ? '' : plural(cs.files.length, 'file')
         this.$('.mv-modes').hidden = this.project
         this.$('.mv-fold').hidden = this.project
         this.$('.mv-prev-diff').hidden = this.project
@@ -313,7 +311,7 @@ class Viewer {
             }
             for (const p of parsed) {
                 const s = sidesOf(p)
-                files.set(p.path, {path: p.path, prevPath: p.prevPath !== p.path ? p.prevPath : undefined, status: p.status, before: s.before, after: s.after, known: s.known})
+                files.set(p.path, {path: p.path, prevPath: p.prevPath !== p.path ? p.prevPath : undefined, status: p.status, before: s.before, after: s.after, known: s.known, more: s.more})
             }
             if (parsed.some((p) => p.hunks.length)) this.collapse = true
         }
@@ -321,7 +319,7 @@ class Viewer {
             const before = typeof f.before === 'string' ? f.before : null, after = typeof f.after === 'string' ? f.after : null
             files.set(f.path, {path: f.path, status: before === null ? 'added' : after === null ? 'removed' : 'modified', before, after})
         }
-        for (const f of files.values()) this.given.set(f.path, {before: f.before, after: f.after, known: f.known, prevPath: f.prevPath})
+        for (const f of files.values()) this.given.set(f.path, {before: f.before, after: f.after, known: f.known, more: f.more, prevPath: f.prevPath})
         return {title: content.title || plural(files.size, 'changed file'), content: true, files: [...files.values()].map((f) => this._fileEntry(f.path, f.status, f.prevPath))}
     }
 
@@ -347,25 +345,33 @@ class Viewer {
         return {cs: await loadChangeSet({type: 'branch', owner: t.owner, repo: t.repo, branch: r.branch}, {signal}), path: r.path}
     }
 
-    /** What the page's header says: {title, label, state, kind}. */
+    /**
+     * What the page's header says, as jetdiff.com's title bar: the project (the repository; none for the agent's content),
+     * the reference (#123, a commit's SHA), the title and the state: {project, projectTitle, ref, title, state,
+     * stateLabel, kind}.
+     */
     _info() {
-        if (this.content) return {title: this.cs.title, label: plural(this.cs.files.length, 'file'), state: null, stateLabel: '', kind: 'changes'}
+        if (this.content) return {project: '', projectTitle: '', ref: '', title: this.cs.title, state: null, stateLabel: '', kind: 'changes'}
         const cs = this.cs, pr = cs.pr
         const state = pr ? (pr.merged_at ? 'merged' : pr.draft && pr.state === 'open' ? 'draft' : pr.state) : null
-        const label = cs.branch ? `${cs.owner}/${cs.repo}:${cs.branch.name}` : this.label
-        return {title: cs.title || label, label, state, stateLabel: STATE_LABELS[state] || '', kind: cs.branch ? 'branch' : this.target.type}
+        const ref = pr ? `#${pr.number}` : cs.commit ? shortSha(cs.headSha) : ''
+        return {project: cs.repo, projectTitle: `${cs.owner}/${cs.repo}`, ref, title: cs.branch ? cs.branch.name : cs.title || this.label,
+            state, stateLabel: STATE_LABELS[state] || '', kind: cs.branch ? 'branch' : this.target.type}
     }
 
     // ---- the card (inline on a phone)
 
     _card() {
         const cs = this.cs, $ = this.$
-        $('.mv-card-title').textContent = cs.title || this.label
+        // the header names the agent's content by its title: the card has its details only
+        $('.mv-card-title').textContent = cs.content ? '' : cs.title || this.label
+        $('.mv-card-title').hidden = !!cs.content
         const adds = cs.files.reduce((s, f) => s + (f.additions || 0), 0), dels = cs.files.reduce((s, f) => s + (f.deletions || 0), 0)
         const counted = cs.files.some((f) => f.additions != null)
-        const what = cs.content ? '' : cs.pr ? `#${cs.pr.number}${cs.pr.user?.login ? ` by ${esc(cs.pr.user.login)}` : ''}`
-            : cs.branch ? `${icons.branch}${esc(cs.branch.name)}`
-                : cs.commit ? `<span class="mv-sha">${shortSha(cs.headSha)}</span>${cs.commit.author?.name ? ` by ${esc(cs.commit.author.name)}` : ''}`
+        // the header has the number or the SHA (the reference): the card says who
+        const what = cs.content ? '' : cs.pr ? (cs.pr.user?.login ? `by ${esc(cs.pr.user.login)}` : '')
+            : cs.branch ? ''
+                : cs.commit ? (cs.commit.author?.name ? `by ${esc(cs.commit.author.name)}` : '')
                     : esc(`${shortSha(cs.baseSha)}…${shortSha(cs.headSha)}`)
         const files = `${plural(cs.files.length, 'file')}${this.project ? '' : ' changed'}`
         $('.mv-card-meta').innerHTML = `${what ? `<span>${what}</span>` : ''}<span>${files}</span>${counted && !this.project ? `<span>${stat({additions: adds, deletions: dels})}</span>` : ''}`
@@ -419,8 +425,9 @@ class Viewer {
             this._drawer(true)
         }
         let i = this.askedFile ? this.order.findIndex((f) => f.path === this.askedFile) : -1
-        // a branch opens on its README, as GitHub shows a repository; a change set on its first file
-        if (i < 0 && !this.askedDir) i = this.project ? this.order.findIndex((f) => /^readme(\.md)?$/i.test(f.path)) : 0
+        // a branch opens on its README, as GitHub shows a repository; a change set on its first file with a new side (a
+        // deleted file shows only what went), else its first
+        if (i < 0 && !this.askedDir) i = this.project ? this.order.findIndex((f) => /^readme(\.md)?$/i.test(f.path)) : Math.max(0, this.order.findIndex((f) => f.status !== 'removed'))
         if (i >= 0 && this.order[i]) await this.openFile(i, 0, this.askedAt)
         else this._message(this.order.length ? `Choose a file${narrow.matches ? '' : ' in the tree'}` : 'No files', this.order.length ? `<button type="button" class="btn mv-choose">${icons.menu}Files</button>` : '')
     }
@@ -602,35 +609,101 @@ class Viewer {
         if (id !== this.fileId) return
         const labels = this._labels(f)
         const editable = this._editable(f)
-        if (this.view === 'sbs') {
-            const changes = f.status === 'added' && !this.edits.has(f.path) ? [{originalStartLineNumber: 0, originalEndLineNumber: 0, modifiedStartLineNumber: 1, modifiedEndLineNumber: modified.getLineCount()}]
-                : f.status === 'removed' ? [{originalStartLineNumber: 1, originalEndLineNumber: original.getLineCount(), modifiedStartLineNumber: 0, modifiedEndLineNumber: 0}]
+        const unknown = this._unknownLines(f, mod.text)
+        // an added or deleted file is one editor of its own lines in either view, as the side-by-side viewer shows it
+        // (Monaco's unified diff of it against an empty side would show that side's one empty line as a change)
+        if (this.view === 'sbs' || f.status === 'added' || f.status === 'removed') {
+            const lines = (m) => m.getLineCount() - (m.getLineCount() > 1 && m.getLineContent(m.getLineCount()) === '' ? 1 : 0)
+            const changes = f.status === 'added' && !this.edits.has(f.path) ? [{originalStartLineNumber: 0, originalEndLineNumber: 0, modifiedStartLineNumber: 1, modifiedEndLineNumber: lines(modified)}]
+                : f.status === 'removed' ? [{originalStartLineNumber: 1, originalEndLineNumber: lines(original), modifiedStartLineNumber: 0, modifiedEndLineNumber: 0}]
                     : await this._diff(original, modified)
             if (id !== this.fileId) return
             if (!changes) return this._tooLarge(f)
             this._show('sbs')
             const sbs = this._sbs()
             if (this.unified) this._setDiffModels(this.unified, null)
+            sbs.setUnknownLines(unknown)
             sbs.setModels(original, modified, changes, labels)
             sbs.setEditable(editable, false, APPLY_TITLES)
             if (at) this._place(at)
             else if (changes.length) sbs.goTo(land < 0 ? changes.length - 1 : 0)
         } else {
             this._show('unified')
-            this.$('.mv-uni-l').innerHTML = labels.left
-            this.$('.mv-uni-r').innerHTML = labels.right
+            // the agent's content: one line, the file's path (its sides are the change, not commits)
+            const content = this.cs.content
+            this.$('.mv-uni-l').innerHTML = content ? `<span class="path">${esc(f.path)}</span>${f.prevPath ? `<span class="dim">renamed from ${esc(f.prevPath)}</span>` : ''}` : labels.left
+            this.$('.mv-uni-r').innerHTML = content ? '' : labels.right
+            this.$('.mv-uni-r').hidden = !!content
             const de = this._unified()
-            de.updateOptions({readOnly: !editable, domReadOnly: !editable})
+            de.updateOptions({readOnly: !editable, domReadOnly: !editable, hideUnchangedRegions: this._hideUnchanged(!unknown)})
             this.uniEditable = editable
             this.uniOrigin.from = 'scroll'
             const updated = this._waitForDiff(de)
             this._setDiffModels(de, {original, modified})
             if (!await updated) return id === this.fileId && this._tooLarge(f)
             if (id !== this.fileId) return
+            this._uniUnknown(unknown)
             const n = de.getLineChanges()?.length
             if (at) this._place(at)
             else if (n) this._uniGoTo(land < 0 ? n - 1 : 0)
         }
+    }
+
+    /** Monaco's folds of unchanged lines in the unified view, as Collapse Unchanged Fragments says, where `may`. */
+    _hideUnchanged(may = !this.uniUnknown) {
+        return {enabled: this.collapse && may, contextLineCount: 4, minimumLineCount: 2, revealLineCount: 20}
+    }
+
+    /**
+     * The lines of file `f` not known, with `text` its new side now: a file of a patch shows only the lines of its
+     * hunks, the rest empty. {ranges: [{L, R}], title} (0-based half-open, as UnchangedFolds.installFixed folds them),
+     * the runs of each side paired in order (between hunks, a patch's sides have as many lines unchanged); null for a
+     * file known whole. The lines past the last hunk count too, where the file likely goes on (sidesOf's `more`).
+     */
+    _unknownLines(f, text) {
+        const g = this.given.get(f.path)
+        if (!g?.known) return null
+        // past the last hunk, Monaco's empty line after the last line break, where the file likely goes on
+        const runs = (t, known) => {
+            const out = [], n = textLines(t).length + (g.more && t.endsWith('\n') ? 1 : 0)
+            let s = -1
+            for (let i = 0; i <= n; i++) {
+                const unknown = i < n && !known.has(i)
+                if (unknown && s < 0) s = i
+                else if (!unknown && s >= 0) {
+                    out.push([s, i])
+                    s = -1
+                }
+            }
+            return out
+        }
+        const L = g.before === null ? [] : runs(g.before, g.known.before)
+        const R = g.after === null ? [] : runs(text, text === g.after ? g.known.after : carryKnown(g.after, g.known.after, text))
+        const ranges = Array.from({length: Math.max(L.length, R.length)}, (_, i) => ({L: L[i] || null, R: R[i] || null}))
+        return ranges.length ? {ranges, title: 'Lines the patch does not show'} : null
+    }
+
+    /**
+     * The unified view's lines not known (`unknown`, of the new side), hidden for good, a fold's wave in their place, as
+     * the side-by-side viewer folds them (Monaco's own folds of unchanged lines are off for such a file).
+     */
+    _uniUnknown(unknown) {
+        const ed = this.unified.getModifiedEditor(), {Range} = this.monaco
+        const ranges = (unknown?.ranges || []).filter((r) => r.R)
+        this.uniUnknown = !!ranges.length
+        ed.setHiddenAreas(ranges.map((r) => new Range(r.R[0] + 1, 1, r.R[1], 1)), 'jd-unknown')
+        // the old side's too: the unified view numbers its lines from the original editor's
+        this.unified.getOriginalEditor().setHiddenAreas((unknown?.ranges || []).filter((r) => r.L).map((r) => new Range(r.L[0] + 1, 1, r.L[1], 1)), 'jd-unknown')
+        ed.changeViewZones((acc) => {
+            for (const z of this.uniZones || []) acc.removeZone(z)
+            this.uniZones = ranges.map((r) => {
+                const node = document.createElement('div'), margin = document.createElement('div')
+                node.className = margin.className = 'sbs-fold fixed'
+                margin.classList.add('sbs-fold-margin')
+                node.title = margin.title = unknown.title
+                return acc.addZone({afterLineNumber: r.R[0], heightInLines: 1, showInHiddenAreas: true, domNode: node, marginDomNode: margin})
+            })
+        })
     }
 
     _tooLarge(f) {
@@ -763,7 +836,7 @@ class Viewer {
                 renderIndicators: true, renderMarginRevertIcon: false, renderGutterMenu: false, lineDecorationsWidth: 14,
                 renderOverviewRuler: !narrow.matches, maxComputationTime: DIFF_TIME,
                 // IntelliJ's context and fewest lines folded, as the side-by-side viewer folds them (folding.js)
-                hideUnchangedRegions: {enabled: this.collapse, contextLineCount: 4, minimumLineCount: 2, revealLineCount: 20},
+                hideUnchangedRegions: this._hideUnchanged(),
             })
             // the unified view's Revert arrows (main.js's), into the new side when it may be edited
             this.uniArrows = new DiffArrows(this.monaco, de, (i, to, append) => this._apply(i, to, append))
@@ -845,7 +918,7 @@ class Viewer {
     setCollapse(on) {
         this.collapse = on
         this.sbs?.setOptions({collapse: on})
-        this.unified?.updateOptions({hideUnchangedRegions: {enabled: on, contextLineCount: 4, minimumLineCount: 2, revealLineCount: 20}})
+        this.unified?.updateOptions({hideUnchangedRegions: this._hideUnchanged()})
         this._toolbar()
     }
 
@@ -1127,7 +1200,7 @@ class Viewer {
                 this.edits.delete(p)
                 this.editsRead.delete(p)
             }
-            this.given.set(path, {before: n.before, after: n.after, known, prevPath: n.from !== path ? n.from : undefined})
+            this.given.set(path, {before: n.before, after: n.after, known, more: known && g.more, prevPath: n.from !== path ? n.from : undefined})
         }
         const status = (g) => g.before === null ? 'added' : g.after === null ? 'removed' : g.prevPath ? 'renamed' : 'modified'
         const gone = new Set([...next.values()].map((n) => n.from))
@@ -1137,7 +1210,6 @@ class Viewer {
         const shown = this.order[this.index]?.path
         this._setFiles()
         this.host.info?.(this._info())
-        this.$('.mv-count').textContent = plural(this.cs.files.length, 'file')
         this.host.edited?.(this.editTotals())
         const open = next.has(shown) ? shown : this.order.find((f) => next.has(f.path))?.path
         this.index = this.order.findIndex((f) => f.path === shown)
