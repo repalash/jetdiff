@@ -1,179 +1,218 @@
-import {test, expect, PR, ready} from './fixture.js'
+import {test, expect, PR, PR_BRANCH, fakeBranch, recorded} from './fixture.js'
+import {NO_LOCAL_NETWORK_CHECKS, openChat, received} from './mcp-host.js'
 
-// The MCP App (mcp/app.html), in a small chat of the tests' own: http://host.test renders the page from resources/read in a
-// sandboxed frame on http://sandbox.test, with the Content Security Policy its metadata asks for (as Claude does), and
-// speaks the MCP Apps protocol to it (ui/initialize, the tool's input and result, display modes, links). Both sites may
-// frame jetdiff here (EMBED_ANCESTORS, playwright.config.js). As jetdiff is a local server in the tests, Chromium would
-// ask before these public sites' frames reach it (Local Network Access): the tests' Chromium does not.
-const HOST = 'http://host.test', SANDBOX = 'http://sandbox.test'
-test.use({launchOptions: {args: ['--disable-features=LocalNetworkAccessChecks']}})
+// The MCP App (mcp/app.html with js/mcp-app.js): jetdiff's viewer drawn in the chat's own sandbox, in the tests' strict
+// chat (tests/mcp-host.js): the page under the Content Security Policy its metadata asks for, written into a frame of
+// the sandbox's origin, with no frames and (unless a test allows them) no workers. GitHub is the recorded pull request.
+test.use(NO_LOCAL_NETWORK_CHECKS)
+const URL_193 = `https://github.com/${PR.replace(/\/(\d+)$/, '/pull/$1')}`
+const TITLE = recorded('/repos/repalash/threepipe/pulls/193').title
 
-// the chat: the page in a frame, the protocol, and what the page asked for in window.received
-function chat() {
-    let frame, cfg
-    window.received = []
-    const send = (m) => frame.contentWindow.postMessage({jsonrpc: '2.0', ...m}, '*')
-    window.toApp = send
-    window.start = (c) => {
-        cfg = c
-        frame = document.createElement('iframe')
-        frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms')
-        frame.style.cssText = `display:block;width:${c.width}px;height:${c.height}px;border:0`
-        frame.src = c.src
-        document.body.append(frame)
-    }
-    window.addEventListener('message', (e) => {
-        if (e.source !== frame.contentWindow) return
-        const m = e.data
-        window.received.push(m)
-        if (m.method === 'ui/initialize') {
-            send({id: m.id, result: {protocolVersion: '2026-01-26', hostInfo: {name: 'test chat', version: '1'}, hostCapabilities: cfg.capabilities, hostContext: cfg.context}})
-        } else if (m.method === 'ui/notifications/initialized') {
-            send({method: 'ui/notifications/tool-input', params: {arguments: cfg.args}})
-            if (cfg.result) send({method: 'ui/notifications/tool-result', params: cfg.result})
-        } else if (m.method === 'ui/open-link') send({id: m.id, result: {}})
-        else if (m.method === 'ui/request-display-mode') {
-            send({id: m.id, result: {mode: m.params.mode}})
-            send({method: 'ui/notifications/host-context-changed', params: {displayMode: m.params.mode}})
-        } else if (m.method === 'ui/notifications/size-changed') frame.style.height = m.params.height + 'px'
-    })
+/** Waits until the viewer shows; returns its Frame. */
+async function shown({app, view}) {
+    await expect(app.locator('#mv')).toHaveAttribute('data-state', 'ready', {timeout: 30000})
+    await expect(app.locator('.mv-loading')).not.toHaveClass(/\bon\b/)
+    return view()
 }
 
-const ALLOWED = (origin) => ({openLinks: {}, sandbox: {csp: {frameDomains: [origin]}}})
+// the caret's line in the right side of the side-by-side viewer, or in the unified view
+const caret = (frame, sel = '.sbs-right') => frame.evaluate((s) => window.monaco.editor.getEditors().find((e) => e.getContainerDomNode().closest(s) && e.getModel())?.getPosition()?.lineNumber, sel)
 
-/**
- * Opens the chat with the tool called with `args` (its result from the server, or `result`): `theme`, `capabilities`
- * (default: links, and this server's site allowed in frames), `context` (more of the host's context).
- */
-async function openChat(page, baseURL, args, {theme = 'dark', capabilities, context = {}, result, height = 700} = {}) {
-    const base = new URL(baseURL)
-    const mcp = async (method, params) => (await (await page.request.post('/mcp', {headers: {'content-type': 'application/json'},
-        data: JSON.stringify({jsonrpc: '2.0', id: 1, method, params})})).json()).result
-    const {contents: [res]} = await mcp('resources/read', {uri: (await mcp('tools/list')).tools[0]._meta.ui.resourceUri})
-    const csp = `default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; `
-        + `frame-src ${res._meta.ui.csp.frameDomains.join(' ')}; object-src 'none'; base-uri 'self'`
-    await page.route(`${SANDBOX}/app`, (r) => r.fulfill({contentType: 'text/html', headers: {'content-security-policy': csp}, body: res.text}))
-    await page.route(`${HOST}/`, (r) => r.fulfill({contentType: 'text/html', body: `<!doctype html><body style="margin:0"><script>(${chat})()</script>`}))
-    await page.goto(`${HOST}/`)
-    const toolResult = result ?? await mcp('tools/call', {name: 'open_in_jetdiff', arguments: args})
-    await page.evaluate((c) => window.start(c), {src: `${SANDBOX}/app`, args, result: toolResult, width: 1100, height,
-        capabilities: capabilities ?? ALLOWED(base.origin),
-        context: {theme, displayMode: 'inline', availableDisplayModes: ['inline', 'fullscreen'], containerDimensions: {width: 1100, maxHeight: 900}, platform: 'web', ...context}})
-    return {app: page.frameLocator('iframe'), origin: base.origin}
-}
-
-const received = (page, method) => page.evaluate((m) => window.received.filter((x) => x.method === m), method)
-const jetdiff = (page) => page.frames().find((f) => new URL(f.url()).pathname === '/embed')
-
-test('the pull request opens in jetdiff in the chat, in the chat\'s theme, which follows the chat and is not stored', async ({page, baseURL}) => {
-    const {app} = await openChat(page, baseURL, {url: `https://github.com/${PR.replace(/\/(\d+)$/, '/pull/$1')}`})
-    await expect(app.locator('#app')).toHaveAttribute('data-state', 'ready')
+test('a pull request shows in the chat itself, under the strictest policy (no frames, no workers): the header, its files and the side-by-side diff', async ({page}) => {
+    const warnings = []
+    page.on('console', (m) => warnings.push(m.text()))
+    const chat = await openChat(page, {url: URL_193})
+    expect(chat.policy).toContain("worker-src 'none'")
+    expect(chat.policy).toContain("frame-src 'none'")
+    const frame = await shown(chat)
+    const {app} = chat
+    await expect(app.locator('#title')).toHaveText(TITLE)
+    await expect(app.locator('#pill')).toHaveText('Merged')
     await expect(app.locator('#label')).toHaveText('repalash/threepipe#193')
-    await expect(app.locator('#sub')).toHaveText('Pull request')
-    const frame = jetdiff(page)
-    const asked = new URL(frame.url()).searchParams
-    expect([asked.get('pr'), asked.get('theme')]).toEqual(['repalash/threepipe/193', 'dark'])
-    await ready(frame)
-    // embedded, in IntelliJ Dark for the chat's dark
-    expect(await frame.evaluate(() => document.documentElement.hasAttribute('data-embed'))).toBe(true)
-    const bg = () => frame.evaluate(() => getComputedStyle(document.body).backgroundColor)
-    const dark = await bg()
-    await page.evaluate(() => window.toApp({method: 'ui/notifications/host-context-changed', params: {theme: 'light'}}))
-    await expect.poll(bg).not.toBe(dark)
-    await expect(app.locator('html')).toHaveAttribute('data-theme', 'light')
-    expect(await frame.evaluate(() => [localStorage.getItem('jd.theme'), sessionStorage.getItem('jd.hostTheme')])).toEqual([null, 'light'])
+    await expect(app.locator('.mv-tree .tr-file')).toHaveCount(5)
+    await expect(app.locator('.mv-tree .tr-file.sel .tn')).toHaveText('CloudAuth.ts')
+    await expect(app.locator('.mv-pos')).toHaveText('1/5')
+    await expect(app.locator('.mv-diff-count')).toHaveText(/^\d+ differences$/)
+    await expect(app.locator('.mv-view-sbs.active .sbs-head-right')).toContainText('Head of the pull request')
+    // the diff came from Monaco's worker code run on the page, and nothing is framed
+    expect(warnings.some((w) => /Falling back to loading web worker code in main thread/.test(w))).toBe(true)
+    expect(await frame.evaluate(() => document.querySelectorAll('iframe').length)).toBe(0)
+    // the modules came from jetdiff's origin, by the import map, to a page of the sandbox's origin
+    expect(await frame.evaluate(() => [location.origin, document.querySelector('script[type=importmap]').textContent.includes('/vendor/monaco-editor/')])).toEqual(['https://sandbox.test', true])
     // inline, as tall as an IDE needs and the chat allows
-    expect((await received(page, 'ui/notifications/size-changed')).at(-1).params.height).toBe(640)
+    expect((await received(page, 'ui/notifications/size-changed')).at(-1).params.height).toBe(600)
 })
 
-test('a light chat opens jetdiff light; a file at a line', async ({page, baseURL}) => {
-    const {app} = await openChat(page, baseURL, {url: 'repalash/threepipe#193', path: 'plugins/cloud/src/auth/CloudAuth.ts', line: 60}, {theme: 'light'})
-    await expect(app.locator('#app')).toHaveAttribute('data-state', 'ready')
-    const frame = jetdiff(page)
-    await ready(frame)
-    expect(await frame.evaluate(() => document.documentElement.dataset.theme)).toBe('light')
-    await expect.poll(() => frame.evaluate(() => window.monaco?.editor.getEditors().find((e) => e.getContainerDomNode().closest('.sbs-right'))?.getPosition()?.lineNumber)).toBe(60)
+test('Monaco\'s worker starts where the policy allows workers from blob:', async ({page}) => {
+    const warnings = []
+    page.on('console', (m) => warnings.push(m.text()))
+    await shown(await openChat(page, {url: URL_193}, {workers: true}))
+    expect(warnings.filter((w) => /web worker|Content Security Policy/i.test(w))).toEqual([])
 })
 
-test('Open on jetdiff.com asks the chat to open where jetdiff is now, on the site itself; a link inside jetdiff goes to the chat too', async ({page, baseURL}) => {
-    const {app, origin} = await openChat(page, baseURL, {url: 'repalash/threepipe#193'})
-    await expect(app.locator('#app')).toHaveAttribute('data-state', 'ready')
+test('the chat\'s theme: IntelliJ Dark or Light, which follows the chat', async ({page}) => {
+    const chat = await openChat(page, {url: URL_193}, {theme: 'light'})
+    const frame = await shown(chat)
+    const colors = () => frame.evaluate(() => [document.documentElement.dataset.theme, getComputedStyle(document.querySelector('.mv')).backgroundColor,
+        getComputedStyle(document.querySelector('.sbs-right .monaco-editor-background')).backgroundColor])
+    expect(await colors()).toEqual(['light', 'rgb(247, 248, 250)', 'rgb(255, 255, 255)'])
+    await page.evaluate(() => window.toApp({method: 'ui/notifications/host-context-changed', params: {theme: 'dark'}}))
+    await expect.poll(colors).toEqual(['dark', 'rgb(43, 45, 48)', 'rgb(30, 31, 34)'])
+})
+
+test('files switch from the tree and the arrows; F7 steps through the differences and, pressed again at the last, into the next file', async ({page}) => {
+    const chat = await openChat(page, {url: URL_193})
+    const frame = await shown(chat)
+    const {app} = chat
+    await app.locator('.mv-tree .tr-file[data-file="plugins/cloud/tests/auth.test.ts"]').click()
+    await expect(app.locator('.mv-view-sbs.active .sbs-head-left .path')).toHaveText('plugins/cloud/tests/auth.test.ts')
+    await expect(app.locator('.mv-pos')).toHaveText('2/5')
+    await expect(app.locator('.mv-loading')).not.toHaveClass(/\bon\b/)
+    const count = +(await app.locator('.mv-diff-count').textContent()).split(' ')[0]
+    const lines = [await caret(frame)]
+    // the keys go to the view's page
+    await app.locator('.mv-pos').click()
+    for (let i = 1; i < count; i++) {
+        await page.keyboard.press('F7')
+        await expect.poll(() => caret(frame)).not.toBe(lines.at(-1))
+        lines.push(await caret(frame))
+    }
+    expect(lines).toEqual([...lines].sort((a, b) => a - b))
+    // past the last: a tip, then the next file at its first difference
+    await page.keyboard.press('F7')
+    await expect(app.locator('.tip-point')).toHaveText('Press again to go to the next file')
+    await page.keyboard.press('F7')
+    await expect(app.locator('.mv-pos')).toHaveText('3/5')
+    await app.locator('.mv-prev-file').click()
+    await expect(app.locator('.mv-pos')).toHaveText('2/5')
+    await app.locator('.mv-uni-btn').click()
+    await expect(app.locator('.mv-view-uni.active .uni-head')).toContainText('plugins/cloud/tests/auth.test.ts')
+    await expect(app.locator('.mv-diff-count')).toHaveText(`${count} differences`)
+})
+
+test('a file at a line; Open on jetdiff.com asks the chat to open where the viewer is', async ({page, baseURL}) => {
+    const chat = await openChat(page, {url: 'repalash/threepipe#193', path: 'plugins/cloud/src/auth/CloudAuth.ts', line: 60})
+    const frame = await shown(chat)
+    expect(await caret(frame)).toBe(60)
+    const {app} = chat
+    const origin = new URL(baseURL).origin
     await expect(app.locator('#open')).toHaveText(`Open on ${new URL(origin).host}`)
-    const frame = jetdiff(page)
-    await ready(frame)
-    await frame.locator('#tree .tr-file[data-file="plugins/cloud/tests/auth.test.ts"]').click()
-    await expect.poll(() => frame.url()).toContain('file=')
+    await app.locator('.mv-tree .tr-file[data-file="plugins/cloud/tests/auth.test.ts"]').click()
     await app.locator('#open').click()
-    await expect.poll(async () => (await received(page, 'ui/open-link')).length).toBe(1)
-    const [opened] = await received(page, 'ui/open-link')
-    const url = new URL(opened.params.url)
-    expect(url.origin + url.pathname).toBe(`${origin}/`)
-    expect([url.searchParams.get('pr'), url.searchParams.get('file'), url.searchParams.get('theme')]).toEqual(['repalash/threepipe/193', 'plugins/cloud/tests/auth.test.ts', null])
-    // a frame in the chat's sandbox opens no tab: the GitHub link goes to the chat
-    await frame.locator('#pr-link').click()
+    await expect.poll(async () => (await received(page, 'ui/open-link')).map((m) => m.params.url)).toEqual([`${origin}/?pr=repalash/threepipe/193&file=plugins/cloud/tests/auth.test.ts`])
+    await app.locator('.mv-github').click()
     await expect.poll(async () => (await received(page, 'ui/open-link')).at(-1).params.url).toBe('https://github.com/repalash/threepipe/pull/193')
 })
 
-test('Full screen asks the chat, and the page fills it; Exit goes back inline', async ({page, baseURL}) => {
-    const {app} = await openChat(page, baseURL, {url: 'repalash/threepipe#193'})
-    await expect(app.locator('#app')).toHaveAttribute('data-state', 'ready')
+test('Full screen asks the chat, and the viewer fills it; Exit goes back inline; a chat without full screen has no button', async ({page}) => {
+    const chat = await openChat(page, {url: URL_193})
+    await shown(chat)
+    const {app} = chat
     await app.locator('#full').click()
     await expect(app.locator('html')).toHaveAttribute('data-mode', 'fullscreen')
+    await expect(app.locator('#mv')).toHaveAttribute('data-layout', 'full')
     await expect(app.locator('#full')).toHaveAttribute('aria-label', 'Exit full screen')
-    expect((await received(page, 'ui/request-display-mode')).map((m) => m.params.mode)).toEqual(['fullscreen'])
+    expect(await app.locator('#mv').evaluate((el) => el.getBoundingClientRect().height)).toBe(760)
     await app.locator('#full').click()
     await expect(app.locator('html')).toHaveAttribute('data-mode', 'inline')
-    // a chat without full screen gets no button
+    expect((await received(page, 'ui/request-display-mode')).map((m) => m.params.mode)).toEqual(['fullscreen', 'inline'])
     const other = await page.context().newPage()
-    const {app: app2} = await openChat(other, baseURL, {url: 'repalash/threepipe#193'}, {context: {availableDisplayModes: ['inline']}})
-    await expect(app2.locator('#app')).toHaveAttribute('data-state', 'ready')
-    await expect(app2.locator('#full')).toBeHidden()
+    const chat2 = await openChat(other, {url: URL_193}, {modes: ['inline']})
+    await shown(chat2)
+    await expect(chat2.app.locator('#full')).toBeHidden()
 })
 
-test('a link the tool cannot read shows why, with no frame', async ({page, baseURL}) => {
-    const {app} = await openChat(page, baseURL, {url: 'https://example.com/x'})
+test('inline on a phone, a card: what the link opened and its files; Show the diff goes full screen, unified, the files in a drawer @phone', async ({page}) => {
+    const chat = await openChat(page, {url: URL_193}, {width: 390, maxHeight: 700, full: {width: 390, height: 700}, platform: 'mobile'})
+    await shown(chat)
+    const {app} = chat
+    await expect(app.locator('#mv')).toHaveAttribute('data-layout', 'card')
+    await expect(app.locator('.mv-card-title')).toHaveText(TITLE)
+    await expect(app.locator('.mv-card-meta')).toContainText('5 files changed')
+    await expect(app.locator('.mv-card-file')).toHaveCount(5)
+    // as tall as the card, under the chat's cap; nothing wider than the phone
+    const height = (await received(page, 'ui/notifications/size-changed')).at(-1).params.height
+    expect(height).toBeLessThan(700)
+    expect(Math.abs(height - await app.locator('#mv').evaluate((el) => el.scrollHeight))).toBeLessThan(2)
+    expect(await app.locator('html').evaluate((el) => el.scrollWidth)).toBeLessThanOrEqual(390)
+    await app.locator('.mv-card-file[data-file="plugins/cloud/tests/auth.test.ts"]').click()
+    await expect(app.locator('#mv')).toHaveAttribute('data-layout', 'full')
+    await expect(app.locator('.mv-view-uni.active .uni-head')).toContainText('plugins/cloud/tests/auth.test.ts')
+    await expect(app.locator('.mv-loading')).not.toHaveClass(/\bon\b/)
+    await app.locator('.mv-drawer').click()
+    await expect(app.locator('.mv-side')).toBeInViewport()
+    await app.locator('.mv-tree .tr-file[data-file="plugins/cloud/CHANGELOG.md"]').click()
+    await expect(app.locator('.mv-side')).not.toBeInViewport()
+    await expect(app.locator('.mv-pos')).toHaveText('3/5')
+})
+
+test('a phone chat without full screen shows the viewer in the card\'s place @phone', async ({page}) => {
+    const chat = await openChat(page, {url: URL_193}, {width: 390, maxHeight: 700, platform: 'mobile', modes: ['inline']})
+    await shown(chat)
+    const {app} = chat
+    await app.locator('.mv-card-open').click()
+    await expect(app.locator('#mv')).toHaveAttribute('data-layout', 'inline')
+    await expect(app.locator('.mv-view-uni.active')).toBeVisible()
+    expect((await received(page, 'ui/notifications/size-changed')).at(-1).params.height).toBe(520)
+})
+
+test('a branch\'s file from a GitHub link shows on its own, at its line, in the branch\'s Project tree', async ({page}) => {
+    fakeBranch(page.github)
+    const chat = await openChat(page, {url: `https://github.com/repalash/threepipe/blob/${PR_BRANCH}/src/index.ts#L1`})
+    const frame = await shown(chat)
+    const {app} = chat
+    await expect(app.locator('#label')).toHaveText(`repalash/threepipe:${PR_BRANCH}`)
+    await expect(app.locator('.mv-side-title')).toHaveText('Project')
+    await expect(app.locator('.mv-view-file.active .mv-file-head')).toContainText('src/index.ts')
+    expect(await frame.evaluate(() => window.monaco.editor.getEditors().find((e) => e.getContainerDomNode().closest('.mv-file-ed')).getModel().getValue())).toBe('export const version = 1\n')
+    await expect(app.locator('.mv-prev-diff')).toBeHidden()
+})
+
+test('a link the tool cannot read shows why, with no viewer', async ({page}) => {
+    const {app} = await openChat(page, {url: 'https://example.com/x'})
     await expect(app.locator('#notice')).toBeVisible()
     await expect(app.locator('#notice-title')).toHaveText('This link opens nothing')
     await expect(app.locator('#notice-text')).toContainText('https://example.com/x is not a link jetdiff opens')
     await expect(app.locator('#open')).toBeHidden()
     await expect(app.locator('#full')).toBeHidden()
-    expect(await app.locator('#frame').getAttribute('src')).toBeNull()
     expect((await received(page, 'ui/notifications/size-changed')).at(-1).params.height).toBe(340)
 })
 
-test('a chat that does not allow the site in frames: jetdiff is offered in the browser instead', async ({page, baseURL}) => {
-    const {app, origin} = await openChat(page, baseURL, {url: 'repalash/threepipe#193'}, {capabilities: {openLinks: {}, sandbox: {csp: {frameDomains: []}}}})
-    await expect(app.locator('#notice-title')).toHaveText('jetdiff cannot show inside this chat')
-    expect(await app.locator('#frame').getAttribute('src')).toBeNull()
-    await app.locator('#notice-open').click()
-    await expect.poll(async () => (await received(page, 'ui/open-link')).map((m) => m.params.url)).toEqual([`${origin}/?pr=repalash/threepipe/193`])
+test('GitHub\'s errors: what it does not show (public repositories only, signed out), and its hourly limit, with Try again', async ({page, baseURL}) => {
+    const missing = await openChat(page, {url: 'repalash/threepipe#999'})
+    await expect(missing.app.locator('#notice-title')).toHaveText('jetdiff cannot read repalash/threepipe#999')
+    await expect(missing.app.locator('#notice-text')).toContainText('shows public repositories only')
+    await expect(missing.app.locator('#notice-retry')).toBeHidden()
+    await missing.app.locator('#notice-open').click()
+    await expect.poll(async () => (await received(page, 'ui/open-link')).map((m) => m.params.url)).toEqual([`${new URL(baseURL).origin}/?pr=repalash/threepipe/999`])
+
+    const other = await page.context().newPage()
+    let limited = true
+    page.github.handle(({path}) => limited && path === '/repos/repalash/threepipe/pulls/193'
+        ? {status: 403, headers: {'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(Math.floor(Date.now() / 1000) + 600)}, body: {message: 'API rate limit exceeded'}} : undefined)
+    const chat = await openChat(other, {url: URL_193})
+    await expect(chat.app.locator('#notice-title')).toHaveText('GitHub\'s limit for this hour is used up')
+    await expect(chat.app.locator('#notice-text')).toContainText('60 times an hour')
+    limited = false
+    await chat.app.locator('#notice-retry').click()
+    await shown(chat)
 })
 
-test('jetdiff that does not answer in its frame (refused, or not loaded): a notice, with Open and Try again', async ({page, baseURL}) => {
-    await page.clock.install()
-    await page.route('**/embed?**', (r) => r.fulfill({contentType: 'text/html', body: '<!doctype html><title>not jetdiff</title>'}))
-    const {app} = await openChat(page, baseURL, {url: 'repalash/threepipe#193'})
-    await expect(app.locator('#app')).toHaveAttribute('data-state', 'loading')
-    await expect(app.locator('#status')).toHaveText('Opening repalash/threepipe#193 in jetdiff…')
-    await page.clock.fastForward(11000)
-    await expect(app.locator('#notice-title')).toHaveText('jetdiff did not open here')
-    await expect(app.locator('#notice-open')).toBeVisible()
-    await page.unroute('**/embed?**')
-    await app.locator('#notice-retry').click()
-    await expect(app.locator('#app')).toHaveAttribute('data-state', 'ready')
-})
+test('while it loads, jetdiff\'s outline; a viewer that cannot load says so and offers jetdiff.com', async ({page}) => {
+    let release
+    const held = new Promise((resolve) => { release = resolve })
+    await page.context().route('https://api.github.com/repos/repalash/threepipe/pulls/193', async (route) => { await held; await route.fallback() })
+    const chat = await openChat(page, {url: URL_193})
+    await expect(chat.app.locator('#mv')).toHaveAttribute('data-state', 'loading')
+    await expect(chat.app.locator('.mv-sk')).toBeVisible()
+    await expect(chat.app.locator('#status')).toHaveText('Reading repalash/threepipe#193 from GitHub…')
+    release()
+    await shown(chat)
 
-test('the start page embedded: the Projects tab alone, no sidebar; no Sign in with GitHub in the frame', async ({page, baseURL}) => {
-    const {app} = await openChat(page, baseURL, {url: 'repalash/threepipe#193'})
-    await expect(app.locator('#app')).toHaveAttribute('data-state', 'ready')
-    const frame = jetdiff(page)
-    await ready(frame)
-    await frame.evaluate(() => { history.pushState(null, '', location.pathname); dispatchEvent(new PopStateEvent('popstate')) })
-    await expect(frame.locator('#landing')).toBeVisible()
-    await expect(frame.locator('.land-side')).toBeHidden()
-    await expect(frame.locator('#open-input')).toBeVisible()
-    await frame.locator('#land-more').click()
-    await frame.getByRole('button', {name: 'Add a GitHub Token…'}).click()
-    await expect(frame.locator('#dialog')).toContainText('Inside a chat, jetdiff has storage of its own')
-    await expect(frame.locator('#tok-app')).toBeHidden()
+    const other = await page.context().newPage()
+    await other.route('**/js/mcp-app.js', (route) => route.abort())
+    const blocked = await openChat(other, {url: URL_193})
+    await expect(blocked.app.locator('#notice-title')).toHaveText('jetdiff could not load here')
+    await expect(blocked.app.locator('#notice-open')).toBeVisible()
+    await expect(blocked.app.locator('#notice-retry')).toBeHidden()
 })

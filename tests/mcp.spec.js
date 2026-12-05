@@ -62,10 +62,10 @@ test('tools/list: open_in_jetdiff, read-only, with its MCP App', async ({request
     expect(tool._meta['ui/resourceUri']).toBe(APP)
 })
 
-test('resources: the MCP App\'s page, which may frame this site only, served by Claude from the origin its URL names', async ({request, baseURL}) => {
+test('resources: the MCP App\'s page, which loads jetdiff from this server\'s origin and reads GitHub\'s API, nothing else; served by Claude from the origin its URL names', async ({request, baseURL}) => {
     const origin = new URL(baseURL).origin
     const sandbox = crypto.createHash('sha256').update(`${origin}/mcp`).digest('hex').slice(0, 32) + '.claudemcpcontent.com'
-    const meta = {ui: {csp: {frameDomains: [origin]}, domain: sandbox, prefersBorder: true}}
+    const meta = {ui: {csp: {resourceDomains: [origin], connectDomains: ['https://api.github.com']}, domain: sandbox, prefersBorder: true}}
     const {result: {resources}} = await rpc(request, 'resources/list')
     expect(resources).toEqual([expect.objectContaining({uri: APP, mimeType: 'text/html;profile=mcp-app', _meta: meta})])
     expect((await rpc(request, 'resources/templates/list')).result).toEqual({resourceTemplates: []})
@@ -73,17 +73,26 @@ test('resources: the MCP App\'s page, which may frame this site only, served by 
     expect(page).toMatchObject({uri: APP, mimeType: 'text/html;profile=mcp-app', _meta: meta})
     expect(page.text).toMatch(/^<!doctype html>/)
     expect(page.text).toContain(`version: '${version}'`)
+    // every URL at this server's origin: the chat writes the page into a document of its own origin
+    expect(page.text).not.toContain('JETDIFF_')
+    expect(page.text).toContain(`const ORIGIN = '${origin}'`)
+    expect(page.text).toContain(`<link rel="stylesheet" href="${origin}/style.css">`)
+    const map = JSON.parse(page.text.match(/<script type="importmap">([\s\S]*?)<\/script>/)[1])
+    expect(Object.values(map.imports).every((u) => u.startsWith(`${origin}/vendor/`))).toBe(true)
+    expect(map.imports['monaco-editor/']).toMatch(/\/vendor\/monaco-editor\/[\d.]+\/$/)
+    expect(page.text).not.toMatch(/<iframe/)
     // a host that kept an older tools/list asks for the page by its older name
     expect((await rpc(request, 'resources/read', {uri: 'ui://jetdiff/viewer-0.0.1.html'})).result.contents[0].text).toBe(page.text)
     expect(await rpc(request, 'resources/read', {uri: 'ui://other/page.html'})).toMatchObject({error: {code: -32002, data: {uri: 'ui://other/page.html'}}})
 })
 
-test('the tool: any GitHub link, owner/repo#123 or jetdiff link, with a file and a line; the link for the model, the frame\'s for the app', async ({request, baseURL}) => {
+test('the tool: any GitHub link, owner/repo#123 or jetdiff link, with a file and a line; the link for the model and the app', async ({request, baseURL}) => {
     const origin = new URL(baseURL).origin
     const opens = async (args, query, label, kind) => {
         const r = await call(request, args)
         expect(r.isError, JSON.stringify(r)).toBeFalsy()
-        expect(r.structuredContent).toMatchObject({url: `${origin}/?${query}`, embed: `${origin}/embed?${query}`, label, kind})
+        expect(r.structuredContent).toEqual(expect.objectContaining({url: `${origin}/?${query}`, label, kind}))
+        expect(r.structuredContent.embed).toBeUndefined()
         expect(r.content[0].text).toContain(`${origin}/?${query}`)
     }
     await opens({url: 'https://github.com/repalash/threepipe/pull/193'}, 'pr=repalash/threepipe/193', 'repalash/threepipe#193', 'pull request')
@@ -96,7 +105,7 @@ test('the tool: any GitHub link, owner/repo#123 or jetdiff link, with a file and
     await opens({url: 'https://github.com/o/r', path: 'README.md'}, 'repo=o/r&file=README.md', 'o/r', 'repository')
     await opens({url: 'https://jetdiff.com/?pr=o/r/7&file=a.ts&line=3'}, 'pr=o/r/7&file=a.ts&line=3', 'o/r#7', 'pull request')
     await opens({url: 'https://jetdiff.com/o/r/pull/8'}, 'pr=o/r/8', 'o/r#8', 'pull request')
-    await opens({url: `${origin}/embed?branch=o/r/dev`}, 'branch=o/r/dev', 'o/r:dev', 'branch')
+    await opens({url: `${origin}/?branch=o/r/dev`}, 'branch=o/r/dev', 'o/r:dev', 'branch')
 })
 
 test('the tool: a link it cannot read, or wrong arguments, is a result the model can correct; an unknown tool an error', async ({request}) => {

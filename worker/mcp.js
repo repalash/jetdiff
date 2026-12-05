@@ -1,6 +1,7 @@
 // The MCP server at /mcp: one tool, open_in_jetdiff, that shows a GitHub link in jetdiff inside the conversation, as an
-// MCP App (https://modelcontextprotocol.io/extensions/apps/overview). Its ui:// resource is mcp/app.html, a small page
-// that frames jetdiff itself (/embed, index.js), so the app keeps its own origin, storage and workers.
+// MCP App (https://modelcontextprotocol.io/extensions/apps/overview). Its ui:// resource is mcp/app.html, which draws
+// jetdiff's viewer in the chat's own sandbox (js/mcp-app.js), with jetdiff's modules loaded from this server's origin and
+// GitHub read from the user's browser.
 //
 // Streamable HTTP, stateless, every answer JSON. It speaks both eras of MCP: the initialize handshake (2024-11-05 to
 // 2025-11-25), and the per-request metadata of 2026-07-28 (no handshake, server/discover, the Mcp-Method and Mcp-Name
@@ -44,9 +45,9 @@ const TOOL_DEF = {
         + 'review or browse code changes or code on GitHub ("show me PR #123", "open this commit", "let me look at the diff"), '
         + 'or when a visual diff serves them better than pasted text. `url` takes any GitHub link (…/pull/123, …/commit/<sha>, '
         + '…/compare/main...dev, …/tree/<branch>/<folder>, …/blob/<branch>/<file>#L10, a repository), owner/repo#123, '
-        + 'owner/repo, or a jetdiff.com link; `path` and `line` open a file at a line. It only displays: the code is read from '
-        + 'GitHub in the user\'s browser and is not returned to you. Public repositories open without signing in; a private '
-        + 'one needs the user\'s GitHub token, added inside the viewer.',
+        + 'owner/repo, or a jetdiff.com link; `path` and `line` open a file at a line. It only displays, read-only: the code is '
+        + 'read from GitHub in the user\'s browser and is not returned to you. Public repositories show in the conversation; a '
+        + 'private one opens on jetdiff.com, where the user can sign in (the viewer offers the link).',
     inputSchema: {
         type: 'object',
         properties: {
@@ -60,14 +61,13 @@ const TOOL_DEF = {
     outputSchema: {
         type: 'object',
         properties: {
-            url: {type: 'string', description: 'The jetdiff link, for a browser'},
-            embed: {type: 'string', description: 'The page the viewer frames'},
+            url: {type: 'string', description: 'The jetdiff link, for a browser (the viewer opens what it names)'},
             label: {type: 'string'},
             kind: {type: 'string', enum: ['pull request', 'commit', 'compare', 'branch', 'folder', 'file', 'repository']},
             path: {type: 'string'},
             line: {type: 'integer'},
         },
-        required: ['url', 'embed', 'label', 'kind'],
+        required: ['url', 'label', 'kind'],
     },
     annotations: {title: 'Open in jetdiff', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true},
     // the flat key is the MCP Apps draft's, which some hosts still read
@@ -85,9 +85,16 @@ export async function claudeSandbox(serverUrl) {
     return `https://${(await sha256Hex(serverUrl)).slice(0, 32)}.claudemcpcontent.com`
 }
 
-/** The ui:// resource's metadata: the page frames this site, and nothing else; Claude serves it from its own origin. */
+// what the viewer reads GitHub from (js/github.js)
+const GITHUB_API = 'https://api.github.com'
+
+/**
+ * The ui:// resource's metadata: the page loads jetdiff's modules, styles, fonts and Monaco's worker from this server's
+ * origin (resourceDomains: a test deployment at another host serves its own), and reads GitHub's API (connectDomains);
+ * nothing else, and no frame. Claude serves it from the origin it derives from the server's URL.
+ */
 async function appMeta(serverUrl, origin) {
-    return {ui: {csp: {frameDomains: [origin]}, domain: new URL(await claudeSandbox(serverUrl)).host, prefersBorder: true}}
+    return {ui: {csp: {resourceDomains: [origin], connectDomains: [GITHUB_API]}, domain: new URL(await claudeSandbox(serverUrl)).host, prefersBorder: true}}
 }
 
 const KINDS = {pr: 'pull request', commit: 'commit', compare: 'compare'}
@@ -105,8 +112,7 @@ function readLink(input, origin) {
     if (u && (u.origin === origin || JETDIFF_HOSTS.has(u.hostname))) {
         const target = paramsToTarget(u.searchParams)
         if (target) return {target, file: u.searchParams.get('file'), line: +u.searchParams.get('line') || null}
-        const path = u.pathname.replace(/^\/embed\/?$/, '/')
-        return path === '/' ? null : withLine(parseTarget('https://github.com' + path), u.hash)
+        return u.pathname === '/' ? null : withLine(parseTarget('https://github.com' + u.pathname), u.hash)
     }
     return withLine(parseTarget(s), u?.hash)
 }
@@ -139,12 +145,12 @@ export function openInJetdiff(args, origin) {
     const label = labelForTarget(target), kind = kindOf(target)
     // slashes read better unescaped, and mean the same in a query
     const query = params.toString().replace(/%2F/gi, '/')
-    const out = {url: `${origin}/?${query}`, embed: `${origin}/embed?${query}`, label, kind, ...file && {path: file}, ...at && {line: at}}
+    const out = {url: `${origin}/?${query}`, label, kind, ...file && {path: file}, ...at && {line: at}}
     const where = file ? `, at ${file}${at ? `:${at}` : ''}` : at ? `, at line ${at}` : ''
     return {
         content: [{type: 'text', text: `Opened the ${kind} ${label} in jetdiff${where}: ${out.url}\n`
-            + 'The user sees it in an IDE-style diff viewer (or, where the viewer cannot show, can open the link). jetdiff reads the code '
-            + 'from GitHub in their browser: its contents are not part of this result.'}],
+            + 'The user sees it in an IDE-style diff viewer (or, where the viewer cannot show it, can open the link). jetdiff reads the '
+            + 'code from GitHub in their browser: its contents are not part of this result.'}],
         structuredContent: out,
     }
 }
@@ -300,14 +306,17 @@ async function call(method, params, ctx, modern) {
     }
 }
 
-/** The app's page, mcp/app.html, from the static assets (at /mcp/app: the asset server drops .html), with the version. */
+/**
+ * The app's page, mcp/app.html, from the static assets (at /mcp/app: the asset server drops .html), with the version and
+ * this server's origin, where its modules, styles and libraries are.
+ */
 async function appPage(env, url) {
     const res = await env.ASSETS.fetch(new Request(new URL('/mcp/app', url)))
     if (!res.ok) throw new Error(`mcp/app.html: ${res.status}`)
-    return (await res.text()).replace('JETDIFF_VERSION', pkg.version)
+    return (await res.text()).replace('JETDIFF_VERSION', pkg.version).replaceAll('JETDIFF_ORIGIN', url.origin)
 }
 
 function appResource() {
     return {uri: APP_URI, name: 'jetdiff', title: 'jetdiff viewer', mimeType: APP_MIME,
-        description: 'jetdiff\'s IDE-style side-by-side diff, showing what open_in_jetdiff opened'}
+        description: 'jetdiff\'s IDE-style side-by-side diff, read-only, showing what open_in_jetdiff opened'}
 }
