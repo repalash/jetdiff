@@ -140,28 +140,7 @@ test('request logs carry the path only: no query, no repository names', async ()
     expect(JSON.stringify(lines)).not.toMatch(/private-repo|secret|code=/)
 })
 
-test('the app at /embed may be framed by Claude (claude.ai and its sandbox for this server) and EMBED_ANCESTORS; no other page', async () => {
-    const html = {...env, EMBED_ANCESTORS: 'http://localhost:8080 https://*.example.org bad;value',
-        ASSETS: {fetch: async (r) => new Response(`page ${new URL(r.url).pathname}`, {headers: {'content-type': 'text/html'}})}}
-    const framed = await worker.fetch(new Request('https://jetdiff.com/embed?pr=a/b/1', {headers: {'sec-fetch-dest': 'iframe'}}), html)
-    expect(await framed.text()).toBe('page /')
-    // the first 32 hex digits of sha256('https://jetdiff.com/mcp')
-    const sandbox = 'https://f99b855e6c1690b80d62c69466497dc6.claudemcpcontent.com'
-    expect(framed.headers.get('content-security-policy')).toBe(CONTENT_SECURITY_POLICY.replace("frame-ancestors 'none'",
-        `frame-ancestors https://claude.ai ${sandbox} http://localhost:8080 https://*.example.org`))
-    for (const path of ['/', '/?pr=a/b/1', '/js/main.js', '/404']) {
-        const res = await worker.fetch(new Request('https://jetdiff.com' + path, {headers: {'sec-fetch-dest': 'document'}}), html)
-        expect(res.headers.get('content-security-policy')).toContain("frame-ancestors 'none'")
-    }
-    // opened as a page of its own, /embed is the app's usual URL
-    const top = await worker.fetch(new Request('https://jetdiff.com/embed?pr=a/b/1&theme=dark', {headers: {'sec-fetch-dest': 'document'}}), html)
-    expect(top.status).toBe(302)
-    expect(top.headers.get('location')).toBe('/?pr=a/b/1&theme=dark')
-    // the MCP App's page is the Worker's to read (worker/mcp.js), not a page of the site
-    expect((await worker.fetch(new Request('https://jetdiff.com/mcp/app'), html)).status).toBe(404)
-})
-
-test('the site\'s files may be read by a page of any site (the MCP App\'s page in a chat loads them), sign-in\'s answers not', async () => {
+test('the site\'s files may be read by a page of any site (the MCP App\'s page in a chat loads them); no page may be framed', async () => {
     const typed = {...env, ASSETS: {fetch: async (r) => new Response(`file ${new URL(r.url).pathname}`, {headers: {'content-type': new URL(r.url).pathname === '/' ? 'text/html' : 'text/javascript'}})}}
     for (const path of ['/js/mcp-app.js', '/js/github.js', '/style.css', '/']) {
         const res = await worker.fetch(new Request('https://jetdiff.com' + path, {headers: {origin: 'https://f99b855e6c1690b80d62c69466497dc6.claudemcpcontent.com'}}), typed)
@@ -169,6 +148,13 @@ test('the site\'s files may be read by a page of any site (the MCP App\'s page i
         expect(res.headers.get('access-control-allow-credentials')).toBeNull()
     }
     expect(headersFile()).toContain('  access-control-allow-origin: *\n')
+    for (const path of ['/', '/?pr=a/b/1', '/embed?pr=a/b/1', '/404']) {
+        const res = await worker.fetch(new Request('https://jetdiff.com' + path, {headers: {'sec-fetch-dest': 'document'}}), typed)
+        expect(res.headers.get('content-security-policy'), path).toBe(CONTENT_SECURITY_POLICY)
+    }
+    expect(CONTENT_SECURITY_POLICY).toContain("frame-ancestors 'none'")
+    // the MCP App's page is the Worker's to read (worker/mcp.js), not a page of the site; sign-in answers are not public files
+    expect((await worker.fetch(new Request('https://jetdiff.com/mcp/app'), typed)).status).toBe(404)
     expect((await get('/auth/config')).headers.get('access-control-allow-origin')).toBeNull()
 })
 

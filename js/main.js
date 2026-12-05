@@ -9,7 +9,6 @@ import {
     MONACO_THEME, themeById, THEMES, diffFill,
 } from './editor.js'
 import {labelForTarget} from './targets.js'
-import {EMBEDDED, hostTheme, onHostTheme, openLink} from './embed.js'
 import {SideBySideViewer} from './sbs.js'
 import {FileTree} from './tree.js'
 import {fileIcon, icons, isImagePath} from './icons.js'
@@ -110,18 +109,9 @@ const mobileQuery = window.matchMedia('(max-width: 760px)')
 // a step to a difference focuses its editor, so the keys go on from there; not on a touch screen, where it could bring up
 // the keyboard
 const stepFocusQuery = window.matchMedia('(hover: hover)')
-/**
- * The theme kept here; embedded in a chat (embed.js), the chat's dark or light instead, IntelliJ's, unless the theme kept
- * is already of that kind. The chat's is not stored: it is not the user's choice.
- */
-function themeForHost(kind = hostTheme()) {
-    const kept = store.get('theme', DEFAULT_THEME)
-    if (!kind || themeById(kept).dark === (kind === 'dark')) return kept
-    return kind === 'dark' ? 'intellij-dark' : 'intellij-light'
-}
 const settings = {
     view: store.get('view', null), // null: side-by-side on wide screens, unified on phones
-    theme: themeForHost(),
+    theme: store.get('theme', DEFAULT_THEME),
     align: store.get('align', false),
     syncScroll: store.get('syncScroll', true),
     ignore: store.get('ignore', 'none'), // 'none' | 'trim' | 'all'
@@ -342,9 +332,6 @@ function tokenDialog() {
             <h2>GitHub access</h2>
             <p>Needed for private repositories, to commit edits and to sync the <b>Viewed</b> checkboxes with GitHub. The
             token is kept in this browser's storage only and sent only to <code>api.github.com</code>.</p>
-            ${EMBEDDED ? `<p class="dim small">Inside a chat, jetdiff has storage of its own, apart from jetdiff.com's: a token
-            saved here is kept for jetdiff in this chat site only. Sign in with GitHub works on jetdiff.com, not in this
-            frame, as GitHub's sign-in page cannot show in it.</p>` : ''}
             <div id="tok-app" class="tok-app" hidden>
                 ${viaApp ? `<p>${icons.check} Signed in with GitHub. The token renews itself.</p>`
                     : '<button type="button" id="tok-signin" class="btn btn-primary">Sign in with GitHub</button>'}
@@ -852,7 +839,7 @@ function showLanding(error = null, retry = null) {
         const href = $('.land-open', li).href
         openMenu(anchor, [
             {label: 'Open', action: () => go($('.land-open', li).getAttribute('href'))},
-            {label: `${icons.external} Open in New Tab`, action: () => openTab(href)},
+            {label: `${icons.external} Open in New Tab`, action: () => window.open(href, '_blank', 'noopener')},
             {label: `${icons.copy} Copy Link`, action: async () => {
                 try { await navigator.clipboard.writeText(href); toast('Link copied') } catch { toast(href, 'info', 8000) }
             }},
@@ -1026,11 +1013,6 @@ const currentFile = () => state.order[state.index]
 function go(url) {
     history.pushState(null, '', url)
     route()
-}
-
-/** Opens `url` in a new tab; embedded in a chat, whose sandbox opens no tab, the chat is asked to (embed.js). */
-function openTab(url) {
-    if (!EMBEDDED || !openLink(url)) window.open(url, '_blank', 'noopener')
 }
 
 function navigate(target, file) {
@@ -1451,7 +1433,7 @@ function buildShell() {
     app.innerHTML = `
         <header class="titlebar">
             <button class="tb-btn only-mobile" id="btn-drawer" title="Changed files">${icons.menu}</button>
-            <a class="proj" id="proj" href="${esc(location.pathname)}" title="Open another pull request"><span class="proj-badge" id="proj-badge"></span><span class="proj-name" id="proj-name"></span></a>
+            <a class="proj" id="proj" href="./" title="Open another pull request"><span class="proj-badge" id="proj-badge"></span><span class="proj-name" id="proj-name"></span></a>
             <button class="branch" id="branch" hidden></button>
             <span class="tb-title" id="title"></span>
             <span class="state-pill" id="state-pill"></span>
@@ -1883,7 +1865,7 @@ function projectMenu(anchor) {
         ...(rec.length ? ['-', {html: 'Recent'}] : []),
         ...rec.map((r) => ({label: `${esc(r.title || r.label)}<div class="menu-sub">${esc(r.label)}</div>`, action: () => go('?' + r.key)})),
         '-',
-        {label: 'Start Page', action: () => go(location.pathname)},
+        {label: 'Start Page', action: () => go('./')},
     ].filter(Boolean))
 }
 
@@ -2123,7 +2105,7 @@ function appMenu(anchor) {
 function openOnGitHubItems() {
     const f = currentFile(), cs = state.cs, t = state.target
     if (!f || !cs || isLocal(cs)) return []
-    const blob = (sha, path) => () => openTab(`https://github.com/${t.owner}/${t.repo}/blob/${urlPath(sha)}/${urlPath(path)}`)
+    const blob = (sha, path) => () => window.open(`https://github.com/${t.owner}/${t.repo}/blob/${urlPath(sha)}/${urlPath(path)}`, '_blank', 'noopener')
     if (isBranch(cs)) return f.created ? [] : [{label: `${icons.external} Open on GitHub <span class="dim">${esc(cs.branch.name)}</span>`, action: blob(cs.branch.name, f.path)}]
     const items = []
     if (f.status !== 'removed') {
@@ -2133,14 +2115,12 @@ function openOnGitHubItems() {
         items.push({label: `${icons.external} Open Old Version on GitHub <span class="dim">${short(cs.baseSha)}</span>`, action: blob(cs.baseSha, f.prevPath || f.path)})
     }
     items.push({label: `${icons.external} Show This File's Diff on GitHub`, action: async () => {
-        // opened before the await: popup blockers allow a window only during the click (embedded, the chat opens it)
-        const w = EMBEDDED ? null : window.open('about:blank', '_blank')
+        // opened before the await: popup blockers allow a window only during the click
+        const w = window.open('about:blank', '_blank')
         // GitHub's anchor for a file in a diff is the SHA-256 of its path
         const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(f.path))
         const hash = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('')
-        const url = `${githubUrl(cs.htmlUrl)}${fullPr(cs) ? '/files' : ''}#diff-${hash}`
-        if (w) w.location = url
-        else if (EMBEDDED) openLink(url)
+        if (w) w.location = `${githubUrl(cs.htmlUrl)}${fullPr(cs) ? '/files' : ''}#diff-${hash}`
     }})
     return items
 }
@@ -2171,12 +2151,9 @@ function themeMenu(anchor) {
     }), {align: 'right'})
 }
 
-/** Applies a theme; the user's choice is stored, the chat's (`fromHost`, embedded) is not, and is not announced. */
-async function setThemeId(id, fromHost = false) {
+async function setThemeId(id) {
     const theme = themeById(id)
-    if (theme.id === settings.theme && fromHost) return
-    if (fromHost) settings.theme = theme.id
-    else setSetting('theme', theme.id)
+    setSetting('theme', theme.id)
     applyThemeCss(theme)
     if (state.monaco) {
         await applyTheme(state.monaco, theme)
@@ -2187,7 +2164,7 @@ async function setThemeId(id, fromHost = false) {
             showOutside({...state.outside, line: at.lineNumber, column: at.column})
         } else reopenFile(true)
     }
-    if (!fromHost) toast(theme.title, 'info', 1200)
+    toast(theme.title, 'info', 1200)
 }
 
 function applyHighlight() {
@@ -5914,7 +5891,7 @@ function actionItems() {
         A('Show Diff', () => setTab('changes'), {ic: icons.changes}),
         !local && A('Pull Requests', showPrList, {sub: repoName(t), ic: icons.pr}),
         A(isProject(state.cs) ? 'Project' : 'Changed Files', () => { setSidePanel('changes'); openDrawer() }, {ic: isProject(state.cs) ? icons.folder : icons.commit}),
-        !local && A(state.cs?.pr ? 'Open PR on GitHub' : isBranch(state.cs) ? 'Open Branch on GitHub' : 'Open on GitHub', () => openTab($('#btn-github').href), {ic: icons.github}),
+        !local && A(state.cs?.pr ? 'Open PR on GitHub' : isBranch(state.cs) ? 'Open Branch on GitHub' : 'Open on GitHub', () => window.open($('#btn-github').href, '_blank', 'noopener'), {ic: icons.github}),
         ...openOnGitHubItems().map((it) => A(it.label.replace(/<[^>]+>/g, '').replace(/^\s+/, ''), it.action, {ic: icons.external})),
         A('Reload', () => reloadTarget(), {ic: icons.refresh}),
         ...THEMES.map((th) => A(`Theme: ${th.title}`, () => setThemeId(th.id), {toggle: s.theme === th.id, sub: th.dark ? 'dark' : 'light'})),
@@ -5961,10 +5938,8 @@ function setupPalette() {
 
 applyThemeCss(themeById(settings.theme))
 installTooltips()
-// a sandboxed page has no service worker: even reading navigator.serviceWorker throws there. Embedded in a chat, the app
-// is no offline app: it would download all its files into the chat site's own storage
-if (!EMBEDDED) try { navigator.serviceWorker.register('./sw.js').catch((e) => console.warn('No offline app', e)) } catch { /* no offline app here */ }
-onHostTheme((kind) => setThemeId(themeForHost(kind), true))
+// a sandboxed page has no service worker: even reading navigator.serviceWorker throws there
+try { navigator.serviceWorker.register('./sw.js').catch((e) => console.warn('No offline app', e)) } catch { /* no offline app here */ }
 window.addEventListener('popstate', () => route())
 onAppUpdate(() => toast('jetdiff updated', 'info', 24 * 3600e3, {label: 'Reload', run: () => location.reload()}))
 if (takeSignInToken()) getViewer().then((me) => toast(`Signed in to GitHub as ${me.login}`)).catch(() => {})

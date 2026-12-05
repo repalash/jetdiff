@@ -81,7 +81,7 @@ const sha256Hex = async (text) => [...new Uint8Array(await crypto.subtle.digest(
  * The origin Claude serves this server's views from, for its URL (the URL the connector was added with): the first 32 hex
  * digits of its SHA-256 under claudemcpcontent.com (https://claude.com/docs/connectors/building/mcp-apps/getting-started).
  */
-export async function claudeSandbox(serverUrl) {
+async function claudeSandbox(serverUrl) {
     return `https://${(await sha256Hex(serverUrl)).slice(0, 32)}.claudemcpcontent.com`
 }
 

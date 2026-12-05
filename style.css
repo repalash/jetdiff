@@ -527,12 +527,6 @@ a.btn { text-decoration: none; }
     .land-field { flex-direction: column; align-items: stretch; gap: 6px; }
     .land-agent { flex-direction: column; }
 }
-/* embedded in a chat (js/embed.js): the start page is the Projects tab alone, as the chat is the window around it (the
-   theme follows the chat's; GitHub access is in More Actions) */
-html[data-embed] .land { grid-template-columns: minmax(0, 1fr); }
-html[data-embed] .land-side { display: none; }
-/* a frame of another site cannot show the folder picker (issues/open/mcp-local-folders.md) */
-html[data-embed] :is(#land-folder, #land-compare, #land-folder-mode) { display: none; }
 /* what the data shown leaves out or could not read: over the view (and the Timeline) until closed */
 .notes { display: flex; flex-direction: column; flex-shrink: 0; border-bottom: 1px solid var(--border); }
 .note { display: flex; align-items: flex-start; gap: 8px; padding: 6px 6px 6px 12px; font-size: 12px; line-height: 18px; color: var(--fg-strong);
