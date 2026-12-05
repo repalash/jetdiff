@@ -144,6 +144,7 @@ class Viewer {
         this.index = -1
         this.fileId = 0
         this.models = []
+        this.retired = [] // models replaced, kept while an editor still shows them (_retire)
         this.view = narrow.matches ? 'unified' : 'sbs'
         this.collapse = false
         this.stepTip = null
@@ -509,9 +510,8 @@ class Viewer {
         const monaco = this.monaco
         const lang = await ensureLanguage(monaco, languageForPath(f.path))
         const uri = (side) => monaco.Uri.parse(`jd-${side}://${this.fileId}/${f.path.split('/').map(encodeURIComponent).join('/')}`)
-        const old = this.models
+        this.retired.push(...this.models)
         this.models = [monaco.editor.createModel(orig.text, lang, uri('a')), monaco.editor.createModel(mod.text, lang, uri('b'))]
-        setTimeout(() => old.forEach((m) => m.dispose()), 0)
         const [original, modified] = this.models, id = this.fileId
         modified.onDidChangeContent(() => this._edited(f, modified, () => id !== this.fileId || modified.isDisposed() ? null : original))
         return this.models
@@ -605,6 +605,29 @@ class Viewer {
     }
 
     async _showDiff(f, orig, mod, id, land, at) {
+        try {
+            await this._showModels(f, orig, mod, id, land, at)
+        } finally {
+            this._retire()
+        }
+    }
+
+    /**
+     * Disposes the models replaced that no editor shows any more. A model disposed while an editor still shows it (the
+     * view waits for the new file's diff before it swaps) leaves that editor without one, under its scroll and layout
+     * events.
+     */
+    _retire() {
+        const de = this.unified?.getModel()
+        const shown = new Set([this.sbs?.left.getModel(), this.sbs?.right.getModel(), de?.original, de?.modified])
+        this.retired = this.retired.filter((m) => {
+            if (shown.has(m)) return true
+            m.dispose()
+            return false
+        })
+    }
+
+    async _showModels(f, orig, mod, id, land, at) {
         const [original, modified] = await this._models(f, orig, mod)
         if (id !== this.fileId) return
         const labels = this._labels(f)
@@ -1269,7 +1292,7 @@ class Viewer {
         this.unified?.dispose()
         this.differ?.dispose()
         this.fileEd?.dispose()
-        this.models.forEach((m) => m.dispose())
+        for (const m of [...this.models, ...this.retired]) m.dispose()
         this.root.innerHTML = ''
     }
 }

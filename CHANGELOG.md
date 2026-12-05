@@ -3,6 +3,11 @@
 What changed in each version of jetdiff deployed to [jetdiff.com](https://jetdiff.com). The version is
 `package.json`'s; a new feature raises the minor number, a fix the patch number (0.x while jetdiff is young).
 
+## 0.6.3 — 2026-12-05
+
+- jetdiff in Claude: switching files on a slow device no longer risks an error while the next file's diff is worked out
+  (the file before was let go while it still showed).
+
 ## 0.6.2 — 2026-12-05
 
 - An added or a deleted file shows as one editor of its own lines, at full width, in both the side-by-side and the
