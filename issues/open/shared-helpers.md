@@ -11,3 +11,8 @@
   editor that computes line changes (`computeDiff`, `waitForDiff`, `setDiffModels`, `DIFF_TIME`), the unified view's
   steps (`uniStepIndex`, `uniGoTo`, `lineAt`), the file labels, and `FONT`, `fontSize` and the file keys. A module of
   their own (diff.js) would serve both.
+- Since 0.6.0 it repeats main.js's edit plumbing too, in a small form: an edit's bands following the text a moment
+  later (`_edited`, main.js's edit listener and its re-diff), an arrow's change applied as one step of Undo (`_apply`:
+  `changeEdit` and `pushEdits` from apply.js, with the side-by-side or unified view's changes), the unified view's
+  `DiffArrows` wired to it, Undo from the toolbar, and the editable side's label without the lock. main.js keeps its
+  own (with the Shelf, storage and commits); an edit session of its own module would serve both.

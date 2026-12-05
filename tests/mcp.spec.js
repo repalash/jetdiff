@@ -55,8 +55,13 @@ test('tools/list: open_in_jetdiff, read-only, with its MCP App', async ({request
     const {result: {tools}} = await rpc(request, 'tools/list')
     expect(tools.map((t) => t.name)).toEqual(['open_in_jetdiff'])
     const [tool] = tools
-    expect(tool.description).toMatch(/pull request.*side-by-side/)
-    expect(tool.inputSchema).toMatchObject({type: 'object', required: ['url'], properties: {url: {type: 'string'}, path: {type: 'string'}, line: {type: 'integer'}}})
+    expect(tool.description).toMatch(/side-by-side.*pull request/)
+    // what the agent sends costs output tokens: a link first, a patch for a big change
+    expect(tool.description).toMatch(/output tokens: prefer a link.*a patch for a big change.*whole files only for small/)
+    expect(tool.description).toMatch(/jetdiff_get_edits.*commit and push/)
+    expect(tool.inputSchema).toMatchObject({type: 'object', properties: {url: {type: 'string'}, patch: {type: 'string'}, files: {type: 'array', maxItems: 300},
+        title: {type: 'string'}, path: {type: 'string'}, line: {type: 'integer'}}})
+    expect(tool.inputSchema.required).toBeUndefined()
     expect(tool.annotations).toMatchObject({readOnlyHint: true, destructiveHint: false})
     expect(tool._meta.ui.resourceUri).toBe(APP)
     expect(tool._meta['ui/resourceUri']).toBe(APP)
@@ -118,6 +123,44 @@ test('the tool: a link it cannot read, or wrong arguments, is a result the model
     }
     expect((await call(request, {url: 'https://example.com/x'})).content[0].text).toContain('is not a link jetdiff opens')
     expect(await rpc(request, 'tools/call', {name: 'other', arguments: {}})).toMatchObject({error: {code: -32602, message: 'Unknown tool: other'}})
+})
+
+const PATCH = 'diff --git a/src/a.js b/src/a.js\n--- a/src/a.js\n+++ b/src/a.js\n@@ -1,2 +1,2 @@\n one\n-two\n+TWO\n'
+
+test('the tool with the agent\'s change: files and a patch, checked here, shown by the view from the tool\'s input; the result says so and names the view\'s tools', async ({request}) => {
+    const r = await call(request, {title: 'Fix the parser', patch: PATCH, files: [{path: 'b.txt', after: 'new\n'}, {path: 'c.txt', before: 'old\n'}], path: 'src/a.js', line: 2})
+    expect(r.isError, JSON.stringify(r)).toBeFalsy()
+    expect(r.structuredContent).toEqual({mode: 'content', label: 'Fix the parser', kind: 'changes', files: 3, path: 'src/a.js', line: 2})
+    const text = r.content[0].text
+    expect(text).toContain('Showing Fix the parser in jetdiff: 3 files, at src/a.js:2')
+    expect(text).toMatch(/jetdiff_get_edits.*jetdiff_get_view.*jetdiff_show.*commit and push yourself.*jetdiff_update/s)
+    // the content is not echoed back: it costs tokens, and the view has it from the tool's input
+    expect(text).not.toContain('TWO')
+    expect((await call(request, {files: [{path: 'x', before: 'a', after: 'b'}]})).structuredContent.label).toBe('1 changed file')
+    // a link's result names the view's tools too
+    expect((await call(request, {url: 'o/r#1'})).content[0].text).toContain('jetdiff_get_edits')
+})
+
+test('the agent\'s change, refused with what to fix: with a url, nothing in it, a side missing, twice the same path, a patch that cannot be read, too big', async ({request}) => {
+    const refused = async (args, said) => {
+        const r = await call(request, args)
+        expect(r.isError, JSON.stringify(args).slice(0, 200)).toBe(true)
+        expect(r.content[0].text).toContain(said)
+        expect(r.structuredContent).toBeUndefined()
+    }
+    await refused({url: 'o/r#1', patch: PATCH}, 'not both')
+    await refused({files: []}, 'Give your change')
+    await refused({files: [{path: 'a'}]}, 'has neither before nor after')
+    await refused({files: [{path: 'a', after: 3}]}, 'files[0].after is the file\'s text')
+    await refused({files: [{path: ''}]}, 'files[0].path')
+    await refused({files: [{path: 'a', after: 'x'}, {path: 'a', before: 'y'}]}, 'a is in files twice')
+    await refused({files: [{path: 'src/a.js', after: 'x'}], patch: PATCH}, 'in both files and patch')
+    await refused({patch: '@@ -1 +1 @@\n-a\n+b\n'}, 'The patch cannot be read: line 1: a hunk with no file header')
+    await refused({patch: 'diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1,3 +1,3 @@\n a\n-b\n'}, 'ends before its lines do')
+    await refused({patch: PATCH, title: 'x'.repeat(201)}, '`title`')
+    await refused({files: [{path: 'a', after: 'x'.repeat(500001)}]}, 'too big for jetdiff')
+    await refused({files: Array.from({length: 301}, (_, i) => ({path: `f${i}`, after: ''}))}, '300 at most')
+    await refused({patch: PATCH, path: 'other.js'}, 'not a file of the change')
 })
 
 test('the transport\'s errors: POST JSON only, valid JSON-RPC, a known method and protocol version', async ({request}) => {

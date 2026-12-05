@@ -6,8 +6,14 @@
     libraries' import map), and the viewer (js/mcp-app.js) reads GitHub from the browser (connectDomains). The chat
     writes this page into a document of its sandbox's origin, so every URL here is absolute.
 
+    What it shows is the tool's GitHub link, or the files or patch the agent passed (the tool's input, which the chat
+    sends here; the server only checks it). The user may edit the new side; the page gives the agent the view's tools
+    (js/mcp-tools.js: tools/list and tools/call from the chat) to read the edits, and sends the chat a message about them
+    when the user taps Send. Nothing is saved or pushed from here.
+
     This page is the shell, inline so that it answers the chat even when a module cannot load: the MCP Apps protocol,
-    the header (what is open, Open on jetdiff.com, Full screen), the outline shown while it loads, and what went wrong.
+    the header (what is open, Send, Open on jetdiff.com, Full screen), the outline shown while it loads, and what went
+    wrong.
 -->
 <html lang="en">
 <head>
@@ -64,6 +70,9 @@
     .mv-act:hover { background: var(--bg-hover); }
     .mv-act:focus-visible, .mv-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
     .mv-act.icon { padding: 0; }
+    .mv-act.send { background: var(--accent); color: var(--on-accent); font-weight: 500; }
+    .mv-act.send:hover { background: var(--accent); filter: brightness(1.1); }
+    .mv-act.send:disabled { background: none; color: var(--fg-dim); cursor: default; filter: none; }
     .mv-act svg { flex: none; }
     @media (max-width: 560px) { .mv-act .txt, .mv-label { display: none; } .mv-act { padding: 0; } }
     /* the card says the title: the header names what is open */
@@ -160,6 +169,10 @@
             <path d="M43 79C63 79 66 62 79 51C86 45 92 43 101 43H112V79Z" fill="#2996f6"/>
         </svg>
         <div class="mv-what"><span class="mv-title" id="title">jetdiff</span><span class="mv-pill" id="pill" hidden></span><span class="mv-label" id="label"></span></div>
+        <button type="button" class="mv-act send" id="send" hidden>
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 8l11-5.5-4 11-2-4.5z"/><path d="M7.5 9l6-6.5"/></svg>
+            <span class="txt" id="send-text">Send to chat</span>
+        </button>
         <button type="button" class="mv-act" id="open" hidden>
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 2.5h4.5V7M13.5 2.5L7.5 8.5"/><path d="M12 9.5v3a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3"/></svg>
             <span class="txt" id="open-text">Open on jetdiff.com</span>
@@ -207,9 +220,14 @@
     const INLINE_MAX = 600, PHONE_INLINE_MAX = 520, NOTICE_HEIGHT = 340, CARD_GUESS = 330
     // how long the viewer's modules have to load
     const LOAD_MS = 45000
+    // how long a call of the view's tools may take (MCP Apps suggests hosts give up after about 30 s)
+    const TOOL_MS = 25000
+    // the message Send writes holds the diff up to this many characters, else points to jetdiff_get_edits
+    const MESSAGE_MAX = 8000
 
-    const host = {capabilities: {}, context: {}}
-    let opened = null // what the tool opened: {url, label, kind}
+    const host = {capabilities: {}, context: {}, info: {}}
+    let input = null // the tool's arguments
+    let opened = null // what the tool opened: {url, label, kind} or {content, label, kind}
     let site = null // where the viewer is now, on jetdiff.com
     let viewer = null, describe = null
     let expanded = false // a phone's card shown as the viewer, where the chat has no full screen
@@ -247,10 +265,12 @@
                 viewer = null
                 return send({jsonrpc: '2.0', id: m.id, result: {}})
             }
+            if (m.method === 'tools/list' || m.method === 'tools/call') return answerTools(m)
             return send({jsonrpc: '2.0', id: m.id, error: {code: -32601, message: `Method not found: ${m.method}`}})
         }
         const params = m.params || {}
-        if (m.method === 'ui/notifications/tool-input' || m.method === 'ui/notifications/tool-input-partial') onInput(params.arguments || {})
+        if (m.method === 'ui/notifications/tool-input') onInput(params.arguments || {}, true)
+        else if (m.method === 'ui/notifications/tool-input-partial') onInput(params.arguments || {}, false)
         else if (m.method === 'ui/notifications/tool-result') onResult(params)
         else if (m.method === 'ui/notifications/tool-cancelled') onCancelled(params.reason)
         else if (m.method === 'ui/notifications/host-context-changed') applyContext(params)
@@ -322,21 +342,43 @@
     const shortLink = (url) => String(url || '').trim().replace(/^https?:\/\/(www\.)?github\.com\//i, '').replace(/[?#].*$/, '')
     const textOf = (result) => (result.content || []).filter((c) => c?.type === 'text').map((c) => c.text).join('\n')
 
-    function onInput(args) {
-        if (opened || typeof args.url !== 'string' || !args.url.trim()) return
+    const hasContent = (args) => !!args && (Array.isArray(args.files) || typeof args.patch === 'string')
+
+    /** The tool's arguments: the agent's content is taken from the complete ones only (a partial input is cut short). */
+    function onInput(args, complete) {
+        if (opened) return
+        if (complete) input = args
+        if (hasContent(args)) {
+            $('title').textContent = typeof args.title === 'string' && args.title.trim() ? args.title : 'Changes'
+            status('Opening the changes…')
+            return
+        }
+        if (typeof args.url !== 'string' || !args.url.trim()) return
         $('title').textContent = shortLink(args.url) || 'jetdiff'
         status(`Opening ${shortLink(args.url)}…`)
     }
 
     async function onResult(result) {
         if (opened) return
-        if (result.isError) return showNotice('error', 'This link opens nothing', textOf(result) || 'jetdiff could not open it.', 'Ask again with a link to GitHub.')
+        if (result.isError) {
+            return hasContent(input) ? showNotice('error', 'jetdiff cannot show these changes', textOf(result) || 'The tool refused them.')
+                : showNotice('error', 'This link opens nothing', textOf(result) || 'jetdiff could not open it.', 'Ask again with a link to GitHub.')
+        }
         const out = result.structuredContent || fromText(textOf(result))
+        if (out?.mode === 'content' || (!out?.url && hasContent(input))) {
+            if (!hasContent(input)) return showNotice('error', 'The changes did not reach the view', 'The chat did not pass the tool\'s input to it. Ask again.')
+            opened = {content: input, label: out?.label || 'Changes', kind: 'changes'}
+            $('title').textContent = opened.label
+            $('label').textContent = ''
+            return start()
+        }
         const url = parseUrl(out?.url)
         if (!url || url.origin !== ORIGIN) {
             return showNotice('error', 'jetdiff did not say what to open', 'The tool\'s result has no jetdiff link. Ask again, or open the link on GitHub.')
         }
         opened = {url: url.href, label: out.label || shortLink(url.href), kind: out.kind}
+        // a link's view has no jetdiff_update
+        notify('notifications/tools/list_changed')
         site = opened.url
         $('title').textContent = opened.label
         $('label').textContent = KINDS[opened.kind] || ''
@@ -361,7 +403,7 @@
     // ---- the viewer
     async function start() {
         setState('loading')
-        status(`Reading ${opened.label} from GitHub…`)
+        status(opened.content ? 'Opening the changes…' : `Reading ${opened.label} from GitHub…`)
         let mod
         try {
             mod = await Promise.race([loading, new Promise((resolve, reject) => setTimeout(() => reject(new Error('timeout')), LOAD_MS))])
@@ -370,8 +412,10 @@
                 'The chat may block what this view loads from jetdiff\'s site.')
         }
         describe = mod.describeError
+        tools = mod
         viewer = mod.mountViewer($('view'), {
             url: opened.url,
+            content: opened.content,
             theme: root.dataset.theme === 'light' ? 'light' : 'dark',
             layout: mv.dataset.layout,
             host: {
@@ -392,9 +436,63 @@
                 },
                 where: (url) => { site = url },
                 cardHeight: (h) => { cardHeight = h; size() },
+                edited,
+                context: host.capabilities.updateModelContext ? tellContext : undefined,
             },
         })
         load()
+    }
+
+    // ---- the user's edits: Send, and where they are for the chat's agent
+    function edited({files, additions, deletions}) {
+        const b = $('send')
+        b.hidden = !files || !host.capabilities.message
+        b.disabled = false
+        $('send-text').textContent = sendLabel()
+        b.title = `Tell the chat about your edits: ${files} ${files === 1 ? 'file' : 'files'}, +${additions} −${deletions}`
+    }
+
+    const sendLabel = () => /claude/i.test(host.info.name || '') ? 'Send to Claude' : 'Send to chat'
+
+    async function sendEdits() {
+        const b = $('send')
+        if (!viewer || b.disabled) return
+        b.disabled = true
+        const text = await viewer.editsMessage(MESSAGE_MAX)
+        if (!text) return
+        const r = await request('ui/message', {role: 'user', content: [{type: 'text', text}]}).catch((e) => ({isError: true, error: e}))
+        if (r?.isError) {
+            b.disabled = false
+            $('send-text').textContent = 'Not sent'
+            b.title = `The chat did not take the message${r.error?.message ? `: ${r.error.message}` : ''}. Tap to send it again.`
+        } else {
+            $('send-text').textContent = 'Sent'
+            b.title = 'Sent to the chat: edit again to send more'
+        }
+    }
+
+    function tellContext(text) {
+        request('ui/update-model-context', {content: [{type: 'text', text}]}).catch(() => { /* the chat keeps what it had */ })
+    }
+
+    // ---- the view's tools, for the chat's agent
+    let tools = null // the viewer's module, which has them
+    async function answerTools(m) {
+        const reply = (result) => send({jsonrpc: '2.0', id: m.id, result})
+        if (m.method === 'tools/list') {
+            const mod = tools || await loading.catch(() => null)
+            return reply({tools: mod ? mod.listTools(opened) : []})
+        }
+        const {name, arguments: args} = m.params || {}
+        if (!tools?.listTools(opened).some((t) => t.name === name)) {
+            return send({jsonrpc: '2.0', id: m.id, error: {code: -32602, message: `Unknown tool: ${name}`}})
+        }
+        if (!viewer) return reply({content: [{type: 'text', text: 'The jetdiff view has not loaded yet.'}], isError: true})
+        let timer
+        const late = new Promise((resolve) => { timer = setTimeout(() => resolve({content: [{type: 'text', text: `The jetdiff view did not answer in ${TOOL_MS / 1000} s.`}], isError: true}), TOOL_MS) })
+        const result = await Promise.race([tools.callTool(viewer, name, args || {}), late])
+        clearTimeout(timer)
+        reply(result)
     }
 
     async function load() {
@@ -437,6 +535,7 @@
         request('ui/open-link', {url}).catch(() => { /* declined by the user, or the chat cannot open links */ })
     }
 
+    $('send').addEventListener('click', sendEdits)
     $('open').addEventListener('click', () => openLink(site || opened.url))
     $('notice-open').addEventListener('click', () => openLink(site || opened.url))
     $('notice-retry').addEventListener('click', () => viewer && load())
@@ -459,9 +558,10 @@
     request('ui/initialize', {
         protocolVersion: '2026-01-26',
         appInfo: {name: 'jetdiff', version: 'JETDIFF_VERSION'},
-        appCapabilities: {availableDisplayModes: ['inline', 'fullscreen']},
+        appCapabilities: {availableDisplayModes: ['inline', 'fullscreen'], tools: {listChanged: true}},
     }).then((r) => {
         host.capabilities = r.hostCapabilities || {}
+        host.info = r.hostInfo || {}
         notify('ui/notifications/initialized')
         applyContext(r.hostContext || {})
     }).catch(() => {

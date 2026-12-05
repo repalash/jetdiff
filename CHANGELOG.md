@@ -3,6 +3,17 @@
 What changed in each version of jetdiff deployed to [jetdiff.com](https://jetdiff.com). The version is
 `package.json`'s; a new feature raises the minor number, a fix the patch number (0.x while jetdiff is young).
 
+## 0.6.0 — 2026-12-05
+
+- In Claude, jetdiff is where you review Claude's own changes before they are committed: Claude can open its change in
+  jetdiff (as a patch, or as whole files when they are small), not only a link to GitHub. A patch shows its changes at
+  their lines, with the unchanged parts between them folded.
+- You can edit the new side in the conversation: type, take a change back with the arrows, Undo. Nothing is saved or
+  pushed from jetdiff: tap **Send to Claude** (or just tell Claude), and Claude reads your edits as a patch, applies
+  them, and commits and pushes itself. If Claude changes more, you see the follow-up as a diff from what you have.
+- While jetdiff is open, Claude can see what it shows and what you selected, open a file at a line, and read your edits.
+  Claude may ask you to allow these the first time.
+
 ## 0.5.0 — 2026-12-05
 
 - jetdiff in Claude draws its viewer right in the conversation, instead of showing jetdiff.com inside it, which Claude

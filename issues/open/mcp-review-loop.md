@@ -1,21 +1,21 @@
-# MCP App, step 2: the review loop with the agent
+# MCP App, step 2: the review loop with the agent, what is left
 
-Step 1 (0.4.0, and drawn in the chat's own sandbox since 0.5.0) shows a GitHub link in jetdiff inside the chat,
-read-only; nothing goes back to the agent. Step 2 makes jetdiff the place where the user reviews what the agent
-changed, and the agent hears the review:
+Since 0.6.0 the view is the agent's editor: open_in_jetdiff takes the agent's own change (files or a patch) as well as a
+GitHub link; the user edits the new side (typing, the arrows, Undo); the view's tools (js/mcp-tools.js) give the agent
+what is shown, the edits as a patch and the changes taken back, a file at a line, and a follow-up version
+(jetdiff_update); Send writes the chat a message about the edits; `ui/update-model-context` tells the model the file,
+line and selection where the host takes it. The agent commits and pushes; the view saves nothing.
 
-- The agent's changes shown: a tool that opens a change set the agent names (its branch against the base, or a commit it
-  just pushed), and, once local folders work (mcp-local-folders.md), the files it edited on the disk.
-- What the user does flows back. `ui/update-model-context` (MCP Apps) keeps the agent's view of the review current
-  without a turn: the file and line shown, the changes reverted or accepted with the arrows, the edits typed, the files
-  marked Viewed. `ui/message` sends a turn when the user asks for one: "Apply these edits", "Explain this change", a
-  comment on a line (jetdiff has no inline comments yet).
-- The viewer is drawn in the chat's own page now (mcp/app.html, js/mcp-app.js), so it can send these itself; it is
-  read-only, so the review loop needs editing there first (jetdiff's edits model, state.edits and the Shelf in main.js,
-  would have to move out of main.js to be shared).
-- Decide what the agent may do back: app-only tools (`visibility: ["app"]`) the page calls, such as reading an edit, and
-  tools the model calls to move the view (open a file at a line, step to a difference), through the host's `tools/call`
-  to the app (the app's `tools` capability).
+Left:
 
-Check Claude's limits first: app tools and messages are not offered in every organization
-(https://claude.com/docs/connectors/building/mcp-apps/app-tools, …/send-messages).
+- Draw while the agent writes: `ui/notifications/tool-input-partial` carries the arguments as far as they are written,
+  so the files could show one by one (a patch cut short parses up to its last whole hunk). The page takes the content
+  from the complete input only.
+- More of the review in the model's context: the files marked Viewed (the view has no Viewed marks yet), the changes
+  taken back as they happen (jetdiff_get_edits reports them when asked).
+- Comments on a line, sent with Send ("Explain this change", "Why this?"): jetdiff has no inline comments yet.
+- jetdiff_update for a GitHub link's view (a follow-up commit the agent pushed: the view could read it from GitHub).
+- Check in Claude itself: the approval prompt for the view's tools, Send (Claude's `ui/message` and whether it shows
+  the patch), `ui/update-model-context`, and the 25 s the page gives a tool. The tests' chat (tests/mcp-host.js) speaks
+  the protocol as the spec writes it; Claude was not tried. Claude's limits first: app tools and messages are not
+  offered in every organization (https://claude.com/docs/connectors/building/mcp-apps/app-tools, …/send-messages).

@@ -3,8 +3,8 @@
 // (built as the ext-apps basic-host builds it, without its allowances: no eval, no data: or blob: scripts, no frames, and
 // no workers unless `workers`), which writes the page into a frame of its own (as basic-host and Claude do: the page's
 // URLs resolve against the sandbox's origin) and passes the MCP Apps protocol through. The host speaks the protocol to
-// the page (ui/initialize, the tool's input and result, display modes, links, sizes) and keeps what the page asked for
-// in window.received. As jetdiff is a local server in the tests, Chromium would ask before these public sites reach it
+// the page (ui/initialize, the tool's input and result, display modes, links, sizes, messages, the model's context) and
+// keeps what the page asked for in window.received; it asks the page for its tools as a chat does (askApp). As jetdiff is a local server in the tests, Chromium would ask before these public sites reach it
 // (Local Network Access): the tests turn that off (test.use in the specs).
 export const HOST = 'https://host.test', SANDBOX = 'https://sandbox.test'
 export const NO_LOCAL_NETWORK_CHECKS = {launchOptions: {args: ['--disable-features=LocalNetworkAccessChecks']}}
@@ -50,6 +50,14 @@ function chat() {
     window.received = []
     const send = (m) => frame.contentWindow.postMessage({jsonrpc: '2.0', ...m}, '*')
     window.toApp = send
+    // the chat's requests to the page (tools/list, tools/call), answered by id
+    const asked = new Map()
+    let nextId = 1000
+    window.askApp = (method, params) => new Promise((resolve) => {
+        const id = nextId++
+        asked.set(id, resolve)
+        send({id, method, params})
+    })
     window.start = (c) => {
         cfg = c
         frame = document.createElement('iframe')
@@ -62,9 +70,15 @@ function chat() {
         if (e.source !== frame.contentWindow) return
         const m = e.data
         if (m.method === 'ui/notifications/sandbox-proxy-ready') return send({method: 'ui/notifications/sandbox-resource-ready', params: {html: cfg.html}})
+        if (m.method === undefined && asked.has(m.id)) {
+            asked.get(m.id)(m)
+            return asked.delete(m.id)
+        }
         window.received.push(m)
         if (m.method === 'ui/initialize') {
-            send({id: m.id, result: {protocolVersion: '2026-01-26', hostInfo: {name: 'test chat', version: '1'}, hostCapabilities: cfg.capabilities, hostContext: cfg.context}})
+            send({id: m.id, result: {protocolVersion: '2026-01-26', hostInfo: {name: cfg.hostName, version: '1'}, hostCapabilities: cfg.capabilities, hostContext: cfg.context}})
+        } else if (m.method === 'ui/message' || m.method === 'ui/update-model-context') {
+            send({id: m.id, result: {}})
         } else if (m.method === 'ui/notifications/initialized') {
             send({method: 'ui/notifications/tool-input', params: {arguments: cfg.args}})
             if (cfg.result) send({method: 'ui/notifications/tool-result', params: cfg.result})
@@ -83,11 +97,12 @@ function chat() {
 /**
  * Opens the chat with the tool called with `args` (its result from the server, or `result`). `theme`, `width` and
  * `maxHeight` of the conversation's column, `full` the size full screen has, `platform`, `modes` (the display modes the
- * chat has), `workers` (Monaco's workers may start), `context` (more of the host's context). Returns {app, view}: the page
- * as a FrameLocator, and a function for its Frame (to evaluate in).
+ * chat has), `workers` (Monaco's workers may start), `context` (more of the host's context), `capabilities` (more of the
+ * host's: message, updateModelContext, which it answers), `hostName`. Returns {app, view}: the page as a FrameLocator, and
+ * a function for its Frame (to evaluate in).
  */
 export async function openChat(page, args, {theme = 'dark', width = 1100, maxHeight = 900, full = {width: 1100, height: 760}, platform = 'web',
-    modes = ['inline', 'fullscreen'], workers = false, context = {}, result} = {}) {
+    modes = ['inline', 'fullscreen'], workers = false, context = {}, result, capabilities = {}, hostName = 'test chat'} = {}) {
     const mcp = async (method, params) => (await (await page.request.post('/mcp', {headers: {'content-type': 'application/json'},
         data: JSON.stringify({jsonrpc: '2.0', id: 1, method, params})})).json()).result
     const {contents: [res]} = await mcp('resources/read', {uri: (await mcp('tools/list')).tools[0]._meta.ui.resourceUri})
@@ -97,7 +112,7 @@ export async function openChat(page, args, {theme = 'dark', width = 1100, maxHei
     await page.goto(`${HOST}/`)
     const toolResult = result ?? await mcp('tools/call', {name: 'open_in_jetdiff', arguments: args})
     await page.evaluate((c) => window.start(c), {src: `${SANDBOX}/sandbox`, html: res.text, args, result: toolResult, width, height: 400, maxHeight, full,
-        capabilities: {openLinks: {}},
+        capabilities: {openLinks: {}, ...capabilities}, hostName,
         context: {theme, displayMode: 'inline', availableDisplayModes: modes, containerDimensions: {width, maxHeight}, platform, ...context}})
     const app = page.frameLocator('iframe').frameLocator('iframe')
     const view = () => page.frames().find((f) => f.parentFrame() && f.parentFrame() !== page.mainFrame())
@@ -105,3 +120,12 @@ export async function openChat(page, args, {theme = 'dark', width = 1100, maxHei
 }
 
 export const received = (page, method) => page.evaluate((m) => window.received.filter((x) => x.method === m), method)
+
+/** The chat's request `method` to the page: its JSON-RPC answer ({result} or {error}). */
+export const askApp = (page, method, params = {}) => page.evaluate(([m, p]) => window.askApp(m, p), [method, params])
+
+/** A tool of the view called by the chat: the result's text, and whether it is an error ({text, isError, error}). */
+export async function callViewTool(page, name, args = {}) {
+    const r = await askApp(page, 'tools/call', {name, arguments: args})
+    return {text: r.result?.content?.map((c) => c.text).join('\n'), isError: !!r.result?.isError, error: r.error}
+}

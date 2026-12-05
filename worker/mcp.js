@@ -1,12 +1,15 @@
-// The MCP server at /mcp: one tool, open_in_jetdiff, that shows a GitHub link in jetdiff inside the conversation, as an
-// MCP App (https://modelcontextprotocol.io/extensions/apps/overview). Its ui:// resource is mcp/app.html, which draws
-// jetdiff's viewer in the chat's own sandbox (js/mcp-app.js), with jetdiff's modules loaded from this server's origin and
-// GitHub read from the user's browser.
+// The MCP server at /mcp: one tool, open_in_jetdiff, that shows a GitHub link, or files or a patch the agent gives, in
+// jetdiff inside the conversation, as an MCP App (https://modelcontextprotocol.io/extensions/apps/overview). Its ui://
+// resource is mcp/app.html, which draws jetdiff's viewer in the chat's own sandbox (js/mcp-app.js), with jetdiff's
+// modules loaded from this server's origin and GitHub read from the user's browser. The agent's content reaches the view
+// as the tool's input, from the chat; the server only checks it. The view's own tools (js/mcp-tools.js) give the agent
+// the user's edits, which it commits and pushes itself.
 //
 // Streamable HTTP, stateless, every answer JSON. It speaks both eras of MCP: the initialize handshake (2024-11-05 to
 // 2025-11-25), and the per-request metadata of 2026-07-28 (no handshake, server/discover, the Mcp-Method and Mcp-Name
 // headers). Nothing is kept between requests, so a session is never minted, and there is no stream to GET.
 import {labelForTarget, paramsToTarget, parseTarget, targetToParams} from '../js/targets.js'
+import {parsePatch} from '../js/patch.js'
 import pkg from '../package.json' with {type: 'json'}
 
 const MODERN = ['2026-07-28']
@@ -17,9 +20,11 @@ const UI_EXTENSION = 'io.modelcontextprotocol/ui'
 export const APP_MIME = 'text/html;profile=mcp-app'
 
 const SERVER_INFO = {name: 'jetdiff', title: 'jetdiff', version: pkg.version, websiteUrl: 'https://jetdiff.com'}
-const INSTRUCTIONS = 'jetdiff shows GitHub code in an IDE-style side-by-side diff. Call open_in_jetdiff with a GitHub link (a pull '
-    + 'request, commit, compare, branch, folder, file or repository) to show it to the user, in the conversation where the host '
-    + 'supports MCP Apps, else as a link.'
+const INSTRUCTIONS = 'jetdiff shows code changes in an IDE-style side-by-side diff that the user can edit. Call open_in_jetdiff with a '
+    + 'GitHub link (a pull request, commit, compare, branch, folder, file or repository), or with your own change as a patch or files, '
+    + 'to show it to the user in the conversation where the host supports MCP Apps (a link opens as a link elsewhere). While the view '
+    + 'is open, its tools (jetdiff_get_edits, jetdiff_get_view, jetdiff_show, jetdiff_update) give you the user\'s edits and let you '
+    + 'show more; jetdiff saves and pushes nothing, so you apply the edits, commit and push yourself.'
 
 const PARSE_ERROR = -32700
 const INVALID_REQUEST = -32600
@@ -37,37 +42,59 @@ const APP_URIS = /^ui:\/\/jetdiff\/viewer(?:-[\w.-]+)?\.html$/
 // how long a host may keep the lists and the page (2026-07-28's caching hints): until the next release, give or take
 const TTL = 3600e3
 
+// The agent's content, at most: its characters in all (files' text, the patch, paths), and its files. A model writes about
+// 125k tokens in a call at most, about this many characters; reading and checking that much takes the Worker a few
+// milliseconds of CPU (its limit is 10 ms a request on Cloudflare's free plan), far below its 100 MB limit on a request.
+export const MAX_CONTENT = 500000, MAX_FILES = 300
+const MAX_PATH = 1000, MAX_TITLE = 200
+
 const TOOL_DEF = {
     name: TOOL,
     title: 'Open in jetdiff',
-    description: 'Show a GitHub pull request, commit, compare, branch, folder, file or repository to the user in jetdiff, an '
-        + 'IDE-style side-by-side diff viewer (like IntelliJ\'s), inside the conversation. Use it when the user wants to see, '
-        + 'review or browse code changes or code on GitHub ("show me PR #123", "open this commit", "let me look at the diff"), '
-        + 'or when a visual diff serves them better than pasted text. `url` takes any GitHub link (…/pull/123, …/commit/<sha>, '
-        + '…/compare/main...dev, …/tree/<branch>/<folder>, …/blob/<branch>/<file>#L10, a repository), owner/repo#123, '
-        + 'owner/repo, or a jetdiff.com link; `path` and `line` open a file at a line. It only displays, read-only: the code is '
-        + 'read from GitHub in the user\'s browser and is not returned to you. Public repositories show in the conversation; a '
-        + 'private one opens on jetdiff.com, where the user can sign in (the viewer offers the link).',
+    description: 'Show code changes to the user in jetdiff, an IDE-style side-by-side diff (like IntelliJ\'s) inside the '
+        + 'conversation, where they can review and edit them. Give either `url`, a GitHub pull request, commit, compare, '
+        + 'branch, folder, file or repository (…/pull/123, …/commit/<sha>, …/compare/main...dev, …/tree/<branch>/<folder>, '
+        + '…/blob/<branch>/<file>#L10, owner/repo#123, owner/repo, or a jetdiff.com link), which the user\'s browser reads '
+        + 'from GitHub (public repositories; a private one opens on jetdiff.com); or your own change, as `patch` (a unified '
+        + 'diff, git\'s format, many files: its hunks show, the unchanged lines between them folded) and/or `files` '
+        + '([{path, before?, after?}], whole texts: no before is a new file, no after a deleted one). What you send costs output '
+        + 'tokens: prefer a link when the change is on public GitHub, a patch for a big change, and whole files only for small '
+        + 'ones. `path` and `line` open a file at a line. While the view is open, it gives you tools: jetdiff_get_edits (the '
+        + 'user\'s edits as a patch), jetdiff_get_view, jetdiff_show and jetdiff_update (your follow-up as a diff). jetdiff '
+        + 'saves and pushes nothing: you apply the edits, commit and push with your own access.',
     inputSchema: {
         type: 'object',
         properties: {
-            url: {type: 'string', description: 'A GitHub link (pull request, commit, compare, tree, blob or repository), owner/repo#123, owner/repo, or a jetdiff.com link'},
+            url: {type: 'string', description: 'A GitHub link (pull request, commit, compare, tree, blob or repository), owner/repo#123, owner/repo, or a jetdiff.com link. Not with files or patch.'},
+            patch: {type: 'string', description: 'Your change as a unified diff (git diff\'s output: diff --git, ---/+++ lines, @@ hunks), many files'},
+            files: {
+                type: 'array', maxItems: MAX_FILES,
+                description: 'Your change as whole files: a path with its text before and after (no before: a new file; no after: a deleted one)',
+                items: {
+                    type: 'object',
+                    properties: {path: {type: 'string', maxLength: MAX_PATH}, before: {type: 'string'}, after: {type: 'string'}},
+                    required: ['path'],
+                    additionalProperties: false,
+                },
+            },
+            title: {type: 'string', maxLength: MAX_TITLE, description: 'What the change is, for the view\'s header (with patch or files)'},
             path: {type: 'string', description: 'A file to open, as a path in the repository (src/app.ts)'},
             line: {type: 'integer', minimum: 1, description: 'The line to show in that file (in a diff, the line in the new version)'},
         },
-        required: ['url'],
         additionalProperties: false,
     },
     outputSchema: {
         type: 'object',
         properties: {
+            mode: {type: 'string', enum: ['link', 'content'], description: 'A GitHub link, or the content given'},
             url: {type: 'string', description: 'The jetdiff link, for a browser (the viewer opens what it names)'},
             label: {type: 'string'},
-            kind: {type: 'string', enum: ['pull request', 'commit', 'compare', 'branch', 'folder', 'file', 'repository']},
+            kind: {type: 'string', enum: ['pull request', 'commit', 'compare', 'branch', 'folder', 'file', 'repository', 'changes']},
+            files: {type: 'integer', description: 'The files of the content given'},
             path: {type: 'string'},
             line: {type: 'integer'},
         },
-        required: ['url', 'label', 'kind'],
+        required: ['mode', 'label', 'kind'],
     },
     annotations: {title: 'Open in jetdiff', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true},
     // the flat key is the MCP Apps draft's, which some hosts still read
@@ -126,11 +153,16 @@ const withLine = (target, hash) => target && {target, file: null, line: +(hash |
  */
 export function openInJetdiff(args, origin) {
     const fail = (text) => ({content: [{type: 'text', text}], isError: true})
-    if (!args || typeof args !== 'object' || Array.isArray(args)) return fail('open_in_jetdiff takes {url, path?, line?}.')
+    if (!args || typeof args !== 'object' || Array.isArray(args)) return fail('open_in_jetdiff takes {url} or {patch?, files?, title?}, with path? and line?.')
     const {url, path, line} = args
-    if (typeof url !== 'string' || !url.trim() || url.length > 2000) return fail('`url` is required: a GitHub link, owner/repo#123, owner/repo or a jetdiff.com link.')
-    if (path !== undefined && (typeof path !== 'string' || path.length > 1000)) return fail('`path` is a file\'s path in the repository, as in src/app.ts.')
+    if (path !== undefined && (typeof path !== 'string' || path.length > MAX_PATH)) return fail('`path` is a file\'s path in the repository, as in src/app.ts.')
     if (line !== undefined && !isLine(line)) return fail('`line` is a line number, 1 or more.')
+    const content = args.files !== undefined || args.patch !== undefined
+    if (content && url !== undefined) return fail('Give `url`, or your change as `patch` and/or `files`, not both.')
+    if (content) return openContent(args, fail)
+    if (typeof url !== 'string' || !url.trim() || url.length > 2000) {
+        return fail('`url` is required, or your change as `patch` or `files`: a GitHub link, owner/repo#123, owner/repo or a jetdiff.com link.')
+    }
     const link = readLink(url, origin)
     if (!link || link.target.type === 'folder') {
         return fail(`${url.trim()} is not a link jetdiff opens. It takes a GitHub pull request, commit, compare, tree, blob or repository `
@@ -145,12 +177,65 @@ export function openInJetdiff(args, origin) {
     const label = labelForTarget(target), kind = kindOf(target)
     // slashes read better unescaped, and mean the same in a query
     const query = params.toString().replace(/%2F/gi, '/')
-    const out = {url: `${origin}/?${query}`, label, kind, ...file && {path: file}, ...at && {line: at}}
+    const out = {mode: 'link', url: `${origin}/?${query}`, label, kind, ...file && {path: file}, ...at && {line: at}}
     const where = file ? `, at ${file}${at ? `:${at}` : ''}` : at ? `, at line ${at}` : ''
     return {
         content: [{type: 'text', text: `Opened the ${kind} ${label} in jetdiff${where}: ${out.url}\n`
             + 'The user sees it in an IDE-style diff viewer (or, where the viewer cannot show it, can open the link). jetdiff reads the '
-            + 'code from GitHub in their browser: its contents are not part of this result.'}],
+            + 'code from GitHub in their browser: its contents are not part of this result.\n' + VIEW_TOOLS}],
+        structuredContent: out,
+    }
+}
+
+const VIEW_TOOLS = 'The user can edit the new side in the view. While it is open, it gives you tools (the host may ask the user to allow '
+    + 'them): jetdiff_get_edits returns their edits as a unified diff, empty for none; jetdiff_get_view what is shown and selected; '
+    + 'jetdiff_show a file at a line. jetdiff saves and pushes nothing: apply the edits, commit and push yourself.'
+
+/**
+ * The tool with the agent's change ({patch?, files?, title?, path?, line?}): checked here, shown by the view from the
+ * tool's input, which the chat passes to it; the result says what it holds, not the content again.
+ */
+function openContent(args, fail) {
+    const {files = [], patch, title, path, line} = args
+    if (title !== undefined && (typeof title !== 'string' || title.length > MAX_TITLE)) return fail(`\`title\` is a string of at most ${MAX_TITLE} characters.`)
+    if (!Array.isArray(files)) return fail('`files` is a list of {path, before?, after?}.')
+    if (patch !== undefined && typeof patch !== 'string') return fail('`patch` is a unified diff, as text.')
+    if (!files.length && !patch) return fail('Give your change as `patch` (a unified diff) or `files` ([{path, before?, after?}]), or a GitHub `url`.')
+    const paths = new Set()
+    let size = (patch || '').length + (title || '').length
+    for (const [i, f] of files.entries()) {
+        if (!f || typeof f !== 'object' || Array.isArray(f)) return fail(`files[${i}] is not an object: {path, before?, after?}.`)
+        if (typeof f.path !== 'string' || !f.path.trim() || f.path.length > MAX_PATH || f.path.includes('\0')) return fail(`files[${i}].path is a file's path in the repository, as in src/app.ts.`)
+        for (const side of ['before', 'after']) {
+            if (f[side] !== undefined && f[side] !== null && typeof f[side] !== 'string') return fail(`files[${i}].${side} is the file's text, a string (or left out).`)
+        }
+        if (typeof f.before !== 'string' && typeof f.after !== 'string') return fail(`files[${i}] (${f.path}) has neither before nor after.`)
+        if (paths.has(f.path)) return fail(`${f.path} is in files twice.`)
+        paths.add(f.path)
+        size += f.path.length + (f.before?.length || 0) + (f.after?.length || 0)
+    }
+    if (size > MAX_CONTENT) return fail(`The change is too big for jetdiff: ${size} characters, ${MAX_CONTENT} at most. Send a patch rather than whole files, or a GitHub link.`)
+    let parsed = []
+    if (patch) {
+        try {
+            parsed = parsePatch(patch)
+        } catch (e) {
+            return fail(`The patch cannot be read: ${e.message}.`)
+        }
+        for (const p of parsed) {
+            if (paths.has(p.path)) return fail(`${p.path} is in both files and patch: give it once.`)
+            paths.add(p.path)
+        }
+    }
+    if (paths.size > MAX_FILES) return fail(`The change has ${paths.size} files; jetdiff shows ${MAX_FILES} at most. Send a GitHub link for more.`)
+    const file = path?.replace(/^\.?\//, '')
+    if (file && !paths.has(file)) return fail(`\`path\` ${file} is not a file of the change.`)
+    const label = title?.trim() || `${paths.size} changed ${paths.size === 1 ? 'file' : 'files'}`
+    const out = {mode: 'content', label, kind: 'changes', files: paths.size, ...file && {path: file}, ...line && {line}}
+    return {
+        content: [{type: 'text', text: `Showing ${label} in jetdiff: ${paths.size} ${paths.size === 1 ? 'file' : 'files'}${file ? `, at ${file}${line ? `:${line}` : ''}` : ''}. `
+            + 'Where the host draws no MCP App, the user sees nothing of it: show the change another way there.\n' + VIEW_TOOLS
+            + ' jetdiff_update puts a new version of your files in, which the user sees as a diff from what they have.'}],
         structuredContent: out,
     }
 }
@@ -318,5 +403,5 @@ async function appPage(env, url) {
 
 function appResource() {
     return {uri: APP_URI, name: 'jetdiff', title: 'jetdiff viewer', mimeType: APP_MIME,
-        description: 'jetdiff\'s IDE-style side-by-side diff, read-only, showing what open_in_jetdiff opened'}
+        description: 'jetdiff\'s IDE-style side-by-side diff of what open_in_jetdiff opened, its new side editable; it gives the agent the user\'s edits'}
 }
