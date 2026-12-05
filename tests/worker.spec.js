@@ -161,6 +161,17 @@ test('the app at /embed may be framed by Claude (claude.ai and its sandbox for t
     expect((await worker.fetch(new Request('https://jetdiff.com/mcp/app'), html)).status).toBe(404)
 })
 
+test('the site\'s files may be read by a page of any site (the MCP App\'s page in a chat loads them), sign-in\'s answers not', async () => {
+    const typed = {...env, ASSETS: {fetch: async (r) => new Response(`file ${new URL(r.url).pathname}`, {headers: {'content-type': new URL(r.url).pathname === '/' ? 'text/html' : 'text/javascript'}})}}
+    for (const path of ['/js/mcp-app.js', '/js/github.js', '/style.css', '/']) {
+        const res = await worker.fetch(new Request('https://jetdiff.com' + path, {headers: {origin: 'https://f99b855e6c1690b80d62c69466497dc6.claudemcpcontent.com'}}), typed)
+        expect(res.headers.get('access-control-allow-origin'), path).toBe('*')
+        expect(res.headers.get('access-control-allow-credentials')).toBeNull()
+    }
+    expect(headersFile()).toContain('  access-control-allow-origin: *\n')
+    expect((await get('/auth/config')).headers.get('access-control-allow-origin')).toBeNull()
+})
+
 test('the MCP server answers pages of any https site and local ones; a page over http from elsewhere (DNS rebinding) is refused', async () => {
     const ask = (origin, host = 'https://jetdiff.com') => worker.fetch(new Request(host + '/mcp', {method: 'POST',
         headers: {'content-type': 'application/json', ...origin && {origin}}, body: JSON.stringify({jsonrpc: '2.0', id: 1, method: 'ping'})}), env)

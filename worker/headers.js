@@ -26,11 +26,17 @@ export const CONTENT_SECURITY_POLICY = [
 ].join('; ')
 
 /**
+ * The site's files (index.js) and libraries (dist/_headers) are public, and the MCP App's page loads them from the chat's
+ * own origin (mcp/app.html): a page of another site may read them, as an ES module and a font need CORS. No credentials.
+ */
+export const PUBLIC_FILE_HEADERS = {'access-control-allow-origin': '*'}
+
+/**
  * dist/_headers, for the files the static asset server answers without the Worker (wrangler.jsonc run_worker_first):
  * the libraries in vendor/, with the Content Security Policy too, for the 404 page a missing one answers with.
  */
 export function headersFile() {
-    return '/vendor/*\n' + Object.entries(securityHeaders('', true)).map(([k, v]) => `  ${k}: ${v}\n`).join('')
+    return '/vendor/*\n' + Object.entries({...securityHeaders('', true), ...PUBLIC_FILE_HEADERS}).map(([k, v]) => `  ${k}: ${v}\n`).join('')
 }
 
 /**

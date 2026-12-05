@@ -5,6 +5,31 @@ import {THEMES as MATERIAL_THEMES} from './themes.js'
 const MONACO_BASE = import.meta.resolve('monaco-editor/min/vs')
 // Monaco's worker finds the rest of Monaco from its own URL
 const WORKER_URL = `${MONACO_BASE}/base/worker/workerMain.js`
+/**
+ * Monaco's worker for a page of another origin that loads these modules (the MCP App's, in a chat: js/mcp-app.js), which
+ * may not start a worker from this site: a blob of the page's own that loads Monaco's, told where the rest of Monaco is.
+ * Null where the page's policy refuses it: a refused worker fails after it was made, and Monaco would wait for it, but
+ * one it cannot make it replaces with its worker's code on the page. Tried first with a worker that says it loaded.
+ */
+function foreignWorker() {
+    const blob = (code) => URL.createObjectURL(new Blob([`self.MonacoEnvironment = {baseUrl: ${JSON.stringify(MONACO_BASE.replace(/vs$/, ''))}}; `
+        + `importScripts(${JSON.stringify(WORKER_URL)})${code}`], {type: 'text/javascript'}))
+    return new Promise((resolve) => {
+        let w
+        try { w = new Worker(blob('; postMessage(1)')) } catch { return resolve(null) }
+        const done = (ok) => {
+            clearTimeout(timer)
+            w.terminate()
+            resolve(ok ? blob('') : null)
+        }
+        const timer = setTimeout(() => done(false), 15000)
+        w.onmessage = () => done(true)
+        w.onerror = (e) => {
+            e.preventDefault()
+            done(false)
+        }
+    })
+}
 // Shiki's grammars and themes are imported by file: its own loaders name them without the extension, which only a
 // bundler resolves
 const grammar = (id) => import(`@shikijs/langs/dist/${id}.mjs`)
@@ -88,9 +113,14 @@ function loadScript(src) {
 export function loadMonaco() {
     return monacoReady ??= (async () => {
         const shikiReady = loadShiki()
+        const worker = new URL(WORKER_URL).origin === location.origin ? WORKER_URL : foreignWorker()
         await loadScript(`${MONACO_BASE}/loader.js`)
         window.require.config({paths: {vs: MONACO_BASE}})
-        window.MonacoEnvironment = {getWorkerUrl: () => WORKER_URL}
+        const workerUrl = await worker
+        window.MonacoEnvironment = {getWorkerUrl: () => {
+            if (!workerUrl) throw new Error('This page may not start web workers')
+            return workerUrl
+        }}
         const monaco = await new Promise((resolve, reject) => window.require(['vs/editor/editor.main'], () => resolve(window.monaco), reject))
         await shikiReady
         // the code font may arrive after Monaco measured it

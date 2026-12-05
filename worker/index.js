@@ -1,9 +1,10 @@
 // Serves the static assets (dist/). Running first on every request but the libraries' (vendor/, see wrangler.jsonc)
 // gives request logs (Workers Logs, without the query) and adds what the asset server does not: the www redirect,
-// sign-in (auth.js), the MCP server (mcp.js), the app framed by its MCP App (/embed), and the security headers, with the
-// Content Security Policy (headers.js).
+// sign-in (auth.js), the MCP server (mcp.js), the app framed by its MCP App (/embed), the security headers, with the
+// Content Security Policy (headers.js), and CORS on the site's files, which the MCP App's page loads from the chat's
+// own origin.
 import {auth} from './auth.js'
-import {securityHeaders} from './headers.js'
+import {PUBLIC_FILE_HEADERS, securityHeaders} from './headers.js'
 import {claudeSandbox, mcp} from './mcp.js'
 
 export default {
@@ -31,8 +32,10 @@ export default {
 }
 
 async function asset(request, env) {
-    const res = await env.ASSETS.fetch(request)
-    return new Response(res.body, res)
+    const got = await env.ASSETS.fetch(request)
+    const res = new Response(got.body, got)
+    for (const [k, v] of Object.entries(PUBLIC_FILE_HEADERS)) res.headers.set(k, v)
+    return res
 }
 
 // an origin as a frame-ancestors source: a scheme, a host (or *. and a domain), maybe a port; nothing that could end the

@@ -36,10 +36,11 @@ export const signedIn = () => !!getToken() && !!tokenExpires()
 let authConfigPromise
 /**
  * {clientId, appSlug} where this site offers Sign in with GitHub, else null. Not in a chat's frame (embed.js): GitHub's
- * sign-in page refuses to be framed, and the frame's storage is not the site's own.
+ * sign-in page refuses to be framed, and the frame's storage is not the site's own. Not on a page of another site that
+ * loads this module (the MCP App's, in a chat: js/mcp-app.js), where the sign-in's token could not be kept.
  */
 export function authConfig() {
-    authConfigPromise ??= SNAP || EMBEDDED ? Promise.resolve(null)
+    authConfigPromise ??= SNAP || EMBEDDED || AUTH.origin !== location.origin ? Promise.resolve(null)
         : fetch(new URL('config', AUTH)).then((r) => r.ok && r.headers.get('content-type')?.includes('json') ? r.json() : null).catch(() => null)
     return authConfigPromise
 }
