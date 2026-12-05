@@ -360,6 +360,17 @@ async function snapRequest(url, method) {
  * `live`: refuses the service worker's saved copy (what a commit is checked against must be current). `signal` aborts
  * the request.
  */
+// the MCP App's view reads GitHub through jetdiff's server, with the connector's sign-in (setTransport); the site never
+let transport = null
+
+/**
+ * Sends the GitHub requests of this page through `fn(url, {method, accept, signal})`, a promise of a Response (the MCP
+ * App's view, signed in on its connector); null sends them to GitHub again.
+ */
+export function setTransport(fn) {
+    transport = fn
+}
+
 async function request(path, {accept = 'application/vnd.github+json', method = 'GET', body, live = false, signal} = {}) {
     const url = path.startsWith('http') ? path : API + path
     if (SNAP) {
@@ -372,7 +383,7 @@ async function request(path, {accept = 'application/vnd.github+json', method = '
     if (token) headers.Authorization = `Bearer ${token}`
     if (body) headers['Content-Type'] = 'application/json'
     // GitHub allows a minute of caching: revalidated (a 304 costs no rate limit), else a ref or PR head can be stale
-    const send = () => fetchOrStall(url, {method, headers, body: body && JSON.stringify(body), cache: 'no-cache'}, 'GitHub', signal)
+    const send = () => transport ? transport(url, {method, accept, signal}) : fetchOrStall(url, {method, headers, body: body && JSON.stringify(body), cache: 'no-cache'}, 'GitHub', signal)
     // GitHub could not be reached, or stopped answering: the imported packs answer what they hold (never what must be
     // current)
     const fallback = () => live || signal?.aborted ? null : fromPack(url, method)

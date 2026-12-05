@@ -79,6 +79,9 @@ function chat() {
             send({id: m.id, result: {protocolVersion: '2026-01-26', hostInfo: {name: cfg.hostName, version: '1'}, hostCapabilities: cfg.capabilities, hostContext: cfg.context}})
         } else if (m.method === 'ui/message' || m.method === 'ui/update-model-context') {
             send({id: m.id, result: {}})
+        } else if (m.method === 'tools/call' && m.id !== undefined && cfg.capabilities.serverTools) {
+            // the page's call of a server tool: passed to the MCP server with the connector's token, as a chat does
+            window.jdServerCall(m.params).then((r) => send(r.error ? {id: m.id, error: r.error} : {id: m.id, result: r.result}))
         } else if (m.method === 'ui/notifications/initialized') {
             send({method: 'ui/notifications/tool-input', params: {arguments: cfg.args}})
             if (cfg.result) send({method: 'ui/notifications/tool-result', params: cfg.result})
@@ -98,13 +101,19 @@ function chat() {
  * Opens the chat with the tool called with `args` (its result from the server, or `result`). `theme`, `width` and
  * `maxHeight` of the conversation's column, `full` the size full screen has, `platform`, `modes` (the display modes the
  * chat has), `workers` (Monaco's workers may start), `context` (more of the host's context), `capabilities` (more of the
- * host's: message, updateModelContext, which it answers), `hostName`. Returns {app, view}: the page as a FrameLocator, and
+ * host's: message, updateModelContext, serverTools, which it answers), `hostName`; `server`, the MCP server's path, and
+ * `token`, the connector's sign-in, which the chat sends with every request to it (the page's server tool calls too). Returns {app, view}: the page as a FrameLocator, and
  * a function for its Frame (to evaluate in).
  */
 export async function openChat(page, args, {theme = 'dark', width = 1100, maxHeight = 900, full = {width: 1100, height: 760}, platform = 'web',
-    modes = ['inline', 'fullscreen'], workers = false, context = {}, result, capabilities = {}, hostName = 'test chat'} = {}) {
-    const mcp = async (method, params) => (await (await page.request.post('/mcp', {headers: {'content-type': 'application/json'},
-        data: JSON.stringify({jsonrpc: '2.0', id: 1, method, params})})).json()).result
+    modes = ['inline', 'fullscreen'], workers = false, context = {}, result, capabilities = {}, hostName = 'test chat', server = '/mcp', token} = {}) {
+    const post = async (method, params) => {
+        const res = await page.request.post(server, {headers: {'content-type': 'application/json', ...token && {authorization: `Bearer ${token}`}},
+            data: JSON.stringify({jsonrpc: '2.0', id: 1, method, params})})
+        return res.status() === 200 ? res.json() : {error: {code: -32001, message: `HTTP ${res.status()}`}}
+    }
+    const mcp = async (method, params) => (await post(method, params)).result
+    await page.exposeFunction('jdServerCall', (params) => post('tools/call', params))
     const {contents: [res]} = await mcp('resources/read', {uri: (await mcp('tools/list')).tools[0]._meta.ui.resourceUri})
     const policy = sandboxPolicy(res._meta.ui.csp, {workers})
     await page.route(`${SANDBOX}/sandbox`, (r) => r.fulfill({contentType: 'text/html', headers: {'content-security-policy': policy}, body: PROXY}))

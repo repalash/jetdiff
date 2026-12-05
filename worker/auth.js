@@ -1,7 +1,10 @@
 // Sign in with GitHub through a GitHub App. The code-for-token exchange needs the app's secret and GitHub's token
 // endpoint refuses browser requests, so it happens here. The access token goes to the page in the URL fragment (never
-// sent to a server); the refresh token stays in an HttpOnly cookie that only /auth/refresh reads.
-const GITHUB = 'https://github.com/login/oauth'
+// sent to a server); the refresh token stays in an HttpOnly cookie that only /auth/refresh reads. The MCP connector's
+// sign-in (oauth.js) uses the same app, and this file's exchange and revocation.
+// GitHub's site and API; the tests point them at a fake GitHub (GITHUB_WEB_URL, GITHUB_API_URL)
+export const githubWeb = (env) => env.GITHUB_WEB_URL || 'https://github.com'
+export const githubApi = (env) => env.GITHUB_API_URL || 'https://api.github.com'
 const STATE = 'jd_auth_state'
 const REFRESH = 'jd_refresh'
 
@@ -27,13 +30,14 @@ function safeReturn(path, origin) {
     }
 }
 
-async function exchange(env, params) {
-    const res = await fetch(`${GITHUB}/access_token`, {
+/** A code or a refresh token for GitHub's tokens: GitHub's answer ({access_token, …} or {error, error_description}). */
+export async function exchange(env, params) {
+    const res = await fetch(`${githubWeb(env)}/login/oauth/access_token`, {
         method: 'POST',
         headers: {'content-type': 'application/json', accept: 'application/json'},
         body: JSON.stringify({client_id: env.GITHUB_CLIENT_ID, client_secret: env.GITHUB_CLIENT_SECRET, ...params}),
     })
-    return res.ok ? res.json() : {error: `GitHub answered ${res.status}`}
+    return res.ok ? res.json() : {error: 'unavailable', error_description: `GitHub answered ${res.status}`}
 }
 
 function withTokens(headers, tokens) {
@@ -52,7 +56,7 @@ export async function auth(request, env, url) {
 
     if (route === 'login') {
         const state = crypto.randomUUID()
-        const to = new URL(`${GITHUB}/authorize`)
+        const to = new URL(`${githubWeb(env)}/login/oauth/authorize`)
         to.searchParams.set('client_id', env.GITHUB_CLIENT_ID)
         to.searchParams.set('redirect_uri', `${url.origin}/auth/callback`)
         to.searchParams.set('state', state)
@@ -93,9 +97,9 @@ export async function auth(request, env, url) {
 }
 
 // a refusal (an expired or already revoked token) or no answer does not stop the sign-out
-async function revoke(env, token) {
+export async function revoke(env, token) {
     try {
-        await fetch(`https://api.github.com/applications/${encodeURIComponent(env.GITHUB_CLIENT_ID)}/token`, {
+        await fetch(`${githubApi(env)}/applications/${encodeURIComponent(env.GITHUB_CLIENT_ID)}/token`, {
             method: 'DELETE',
             headers: {
                 authorization: `Basic ${btoa(`${env.GITHUB_CLIENT_ID}:${env.GITHUB_CLIENT_SECRET}`)}`,

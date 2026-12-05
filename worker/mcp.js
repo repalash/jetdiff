@@ -10,6 +10,8 @@
 // headers). Nothing is kept between requests, so a session is never minted, and there is no stream to GET.
 import {labelForTarget, paramsToTarget, parseTarget, targetToParams} from '../js/targets.js'
 import {parsePatch} from '../js/patch.js'
+import {bearer, challenge, tokensOn} from './oauth.js'
+import {GITHUB_TOOL, GITHUB_TOOL_DEF, readGitHub} from './github-read.js'
 import pkg from '../package.json' with {type: 'json'}
 
 const MODERN = ['2026-07-28']
@@ -55,7 +57,8 @@ const TOOL_DEF = {
         + 'conversation, where they can review and edit them. Give either `url`, a GitHub pull request, commit, compare, '
         + 'branch, folder, file or repository (…/pull/123, …/commit/<sha>, …/compare/main...dev, …/tree/<branch>/<folder>, '
         + '…/blob/<branch>/<file>#L10, owner/repo#123, owner/repo, or a jetdiff.com link), which the user\'s browser reads '
-        + 'from GitHub (public repositories; a private one opens on jetdiff.com); or your own change, as `patch` (a unified '
+        + 'from GitHub (public repositories, and private ones once the user signed in with GitHub on the connector; else they '
+        + 'open on jetdiff.com); or your own change, as `patch` (a unified '
         + 'diff, git\'s format, many files: its hunks show, the unchanged lines between them folded) and/or `files` '
         + '([{path, before?, after?}], whole texts: no before is a new file, no after a deleted one). What you send costs output '
         + 'tokens: prefer a link when the change is on public GitHub, a patch for a big change, and whole files only for small '
@@ -100,6 +103,11 @@ const TOOL_DEF = {
     // the flat key is the MCP Apps draft's, which some hosts still read
     _meta: {ui: {resourceUri: APP_URI, visibility: ['model', 'app']}, 'ui/resourceUri': APP_URI},
 }
+
+// the tool on a server that takes sign-in: its result also says whether the view reads GitHub through the server
+const SIGN_IN_TOOL_DEF = {...TOOL_DEF, outputSchema: {...TOOL_DEF.outputSchema, properties: {...TOOL_DEF.outputSchema.properties,
+    github: {type: 'boolean', description: 'Whether the user signed in with GitHub on the connector (the view reads GitHub through the server)'},
+    githubApp: {type: 'string', description: 'The slug of jetdiff\'s GitHub app, to install on a repository\'s owner'}}}}
 
 const sha256Hex = async (text) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))]
     .map((b) => b.toString(16).padStart(2, '0')).join('')
@@ -270,8 +278,21 @@ const json = (body, status = 200, headers = {}) => new Response(body === null ? 
 const rpcError = (id, code, message, data) => ({jsonrpc: '2.0', id, error: {code, message, ...data !== undefined && {data}}})
 const rpcResult = (id, result) => ({jsonrpc: '2.0', id, result})
 
-/** The MCP endpoint: POST only (OPTIONS for CORS); one JSON-RPC message per request (a batch, from 2025-03-26, too). */
-export async function mcp(request, env, url) {
+// a 401 of a server that takes sign-in, its challenge readable by a page
+const withCors = (res) => {
+    for (const [k, v] of Object.entries({...CORS, 'access-control-expose-headers': 'mcp-protocol-version, www-authenticate'})) res.headers.set(k, v)
+    return res
+}
+
+// a request that calls the view's GitHub tool (in a batch too)
+const asksGitHub = (msg) => (Array.isArray(msg) ? msg : [msg]).some((m) => m?.method === 'tools/call' && m.params?.name === GITHUB_TOOL)
+
+/**
+ * The MCP endpoint: POST only (OPTIONS for CORS); one JSON-RPC message per request (a batch, from 2025-03-26, too).
+ * `signIn`: this server takes GitHub sign-in (oauth.js). A request without a token works as on a server without it; one
+ * with a token not valid here is refused with 401 (the client refreshes); a valid one unlocks the view's GitHub tool.
+ */
+export async function mcp(request, env, url, {signIn = false} = {}) {
     const origin = request.headers.get('origin')
     if (origin !== null && !allowedOrigin(origin, url)) return json(rpcError(null, INVALID_REQUEST, 'Forbidden: this Origin may not call the server'), 403)
     if (request.method === 'OPTIONS') return json(null, 204)
@@ -279,10 +300,19 @@ export async function mcp(request, env, url) {
     if (!/^application\/json\b/i.test(request.headers.get('content-type') || '')) return json(rpcError(null, INVALID_REQUEST, 'Unsupported Media Type: send application/json'), 415)
     const accept = request.headers.get('accept')
     if (accept && !/application\/json|application\/\*|\*\/\*/i.test(accept)) return json(rpcError(null, INVALID_REQUEST, 'Not Acceptable: the answers are application/json'), 406)
+    const auth = signIn && tokensOn(env)
+    let github = null
+    if (auth) {
+        const b = await bearer(request, env, url.origin, url.pathname)
+        if (b.refused) return withCors(b.refused)
+        github = b.github || null
+    }
     let msg
     try { msg = JSON.parse(await request.text()) } catch { return json(rpcError(null, PARSE_ERROR, 'Parse error'), 400) }
+    // the view's GitHub reads need the sign-in: the 401 lets the client sign in
+    if (auth && !github && asksGitHub(msg)) return withCors(challenge(url.origin, url.pathname, 'Sign in to read GitHub through jetdiff'))
 
-    const ctx = {url, origin: url.origin, serverUrl: request.url, headers: request.headers, app: () => appPage(env, url)}
+    const ctx = {url, origin: url.origin, serverUrl: request.url, headers: request.headers, app: () => appPage(env, url), env, auth, github}
     const header = request.headers.get('mcp-protocol-version')
     if (header !== null && !SUPPORTED.includes(header)) {
         return json(rpcError(msg?.id ?? null, UNSUPPORTED_VERSION, 'Unsupported protocol version', {supported: SUPPORTED, requested: header}), 400)
@@ -292,16 +322,22 @@ export async function mcp(request, env, url) {
     if (Array.isArray(msg)) {
         if (!msg.length) return json(rpcError(null, INVALID_REQUEST, 'Invalid Request: an empty batch'), 400)
         const out = (await Promise.all(msg.map((m) => legacyMessage(m, ctx)))).filter(Boolean)
+        const refused = out.find((o) => o.response)
+        if (refused) return withCors(refused.response)
         return out.length ? json(out.map((o) => o.body)) : json(null, 202)
     }
     const out = await legacyMessage(msg, ctx)
+    if (out?.response) return withCors(out.response)
     return out ? json(out.body, out.status) : json(null, 202)
 }
 
 const isRequest = (m) => m && typeof m === 'object' && m.jsonrpc === '2.0' && typeof m.method === 'string'
 const validId = (id) => typeof id === 'string' || (typeof id === 'number' && Number.isFinite(id))
 
-/** One message of the initialize era: {body, status} for a request, null for a notification or a client's response. */
+/**
+ * One message of the initialize era: {body, status} for a request, {response} for one answered at the HTTP level (a 401),
+ * null for a notification or a client's response.
+ */
 async function legacyMessage(m, ctx) {
     if (m && typeof m === 'object' && m.jsonrpc === '2.0' && !('method' in m) && ('result' in m || 'error' in m)) return null
     if (!isRequest(m) || ('id' in m && !validId(m.id))) return {body: rpcError(validId(m?.id) ? m.id : null, INVALID_REQUEST, 'Invalid Request'), status: 400}
@@ -318,6 +354,7 @@ async function legacyMessage(m, ctx) {
     }
     if (method === 'ping') return {body: rpcResult(id, {}), status: 200}
     const r = await call(method, params, ctx, false)
+    if (r.response) return {response: r.response}
     return {body: r.error ? rpcError(id, ...r.error) : rpcResult(id, r.result), status: 200}
 }
 
@@ -357,20 +394,32 @@ async function modernRequest(m, ctx) {
             _meta: meta, ttlMs: TTL, cacheScope: 'public'}))
     }
     const r = await call(m.method, m.params || {}, ctx, true)
+    if (r.response) return withCors(r.response)
     if (r.error) return json(rpcError(id, ...r.error), r.error[0] === METHOD_NOT_FOUND ? 404 : 200)
     const cacheable = m.method !== 'tools/call'
     return json(rpcResult(id, {resultType: 'complete', ...r.result, _meta: {...r.result._meta, ...meta}, ...cacheable && {ttlMs: TTL, cacheScope: 'public'}}))
 }
 
-/** The methods both eras share: {result} or {error: [code, message, data?]}. */
+/** The methods both eras share: {result}, {error: [code, message, data?]}, or {response} (an HTTP answer, a 401). */
 async function call(method, params, ctx, modern) {
     if (params === null || typeof params !== 'object' || Array.isArray(params)) return {error: [INVALID_PARAMS, 'Invalid params: an object']}
     switch (method) {
         case 'tools/list':
-            return {result: {tools: [TOOL_DEF]}}
-        case 'tools/call':
+            return {result: {tools: ctx.auth ? [SIGN_IN_TOOL_DEF, GITHUB_TOOL_DEF] : [TOOL_DEF]}}
+        case 'tools/call': {
+            if (params.name === GITHUB_TOOL && ctx.auth) {
+                const r = await readGitHub(params.arguments, ctx.github, ctx.env)
+                return r.unauthorized ? {response: challenge(ctx.origin, ctx.url.pathname, 'GitHub refused the sign-in')} : {result: r.result}
+            }
             if (params.name !== TOOL) return {error: [INVALID_PARAMS, `Unknown tool: ${params.name}`]}
-            return {result: openInJetdiff(params.arguments ?? {}, ctx.origin)}
+            const result = openInJetdiff(params.arguments ?? {}, ctx.origin)
+            // the view reads GitHub through the server with the user's sign-in (private repositories too), or itself
+            if (ctx.auth && !result.isError && result.structuredContent.mode === 'link') {
+                result.structuredContent.github = !!ctx.github
+                if (ctx.github && ctx.env.GITHUB_APP_SLUG) result.structuredContent.githubApp = ctx.env.GITHUB_APP_SLUG
+            }
+            return {result}
+        }
         case 'resources/list':
             return {result: {resources: [{...appResource(), _meta: await appMeta(ctx.serverUrl, ctx.origin)}]}}
         case 'resources/templates/list':

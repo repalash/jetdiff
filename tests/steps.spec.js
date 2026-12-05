@@ -26,14 +26,18 @@ for (const [view, editor] of [['sbs', '.sbs-right'], ['unified', '.editor.modifi
         await expect(page.locator('#st-pos')).toHaveText('Difference 2 of 2')
         const ed = page.locator(editor)
         await expect(ed.locator('textarea')).toBeFocused()
-        // Monaco draws the caret on the next frame
+        // Monaco draws the caret on the next frame, and the line once the step's scroll has brought it: measured again
+        // until both are laid out (a busy machine draws them a few frames late)
         await expect(ed.locator('.cursor')).toBeVisible()
-        const line = await ed.locator('.view-line', {hasText: 'changed 90'}).boundingBox()
-        const caret = await ed.locator('.cursor').boundingBox()
-        const view_ = await ed.locator('.monaco-scrollable-element').first().boundingBox()
-        expect(Math.abs(caret.y - line.y)).toBeLessThan(2)
-        expect(Math.abs(caret.x - line.x)).toBeLessThan(3)
-        expect(Math.abs(line.y + line.height / 2 - (view_.y + view_.height / 2))).toBeLessThan(line.height)
+        const measure = async () => {
+            const line = await ed.locator('.view-line', {hasText: 'changed 90'}).boundingBox()
+            const caret = await ed.locator('.cursor').boundingBox()
+            const view_ = await ed.locator('.monaco-scrollable-element').first().boundingBox()
+            if (!line || !caret || !view_) return null
+            return {caretOnLine: Math.abs(caret.y - line.y) < 2, atColumn1: Math.abs(caret.x - line.x) < 3,
+                centred: Math.abs(line.y + line.height / 2 - (view_.y + view_.height / 2)) < line.height}
+        }
+        await expect.poll(measure).toEqual({caretOnLine: true, atColumn1: true, centred: true})
     })
 }
 

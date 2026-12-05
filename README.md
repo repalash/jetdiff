@@ -350,7 +350,9 @@ access. jetdiff saves and pushes nothing. If Claude changes more, it shows the f
 
 1. Open [Customize → Connectors](https://claude.ai/customize/connectors), choose **Add**, then **Add custom connector**.
 2. Enter the URL `https://jetdiff.com/mcp` (exactly so: Claude derives the origin it shows the app from the URL), and a
-   name, `jetdiff`. Choose **No sign-in** if the dialog asks how people sign in: jetdiff needs none. **Add**.
+   name, `jetdiff`. For how people sign in, choose **Sign in now** (or **OAuth**, with Claude's OAuth client) to open
+   private repositories too, or **No sign-in** for public ones only. **Add**, then **Connect** and sign in with GitHub
+   (see Sign in with GitHub below).
 3. In a chat, turn jetdiff on under **+ → Connectors**, and ask Claude to open a link. Claude asks before it calls the
    tool. The view's own tools (to read your edits, say) are offered only while it is open, and Claude may ask you to
    allow them separately, the first time it uses one.
@@ -400,11 +402,10 @@ Their results are text, in parts of at most 100,000 characters.
   or a branch and commit). The edits live only while the view is open, and Undo goes back only as far as the file was
   last opened (issues/open/mcp-undo-history.md). The Log and the Timeline, Search Everywhere, Go to Declaration and the
   Markdown preview are on jetdiff.com, one click away (issues/open/mcp-view-more-of-jetdiff.md).
-- GitHub is read from your browser, signed out, as the page in the chat has no sign-in: public repositories only, and
-  GitHub allows 60 requests an hour from your network without signing in (a pull request takes a few, and each file
-  two). A private repository, or a used-up limit, says so and opens on jetdiff.com, where you can sign in. The server
-  reads nothing and returns only the link, so Claude does not see the code. Server-side GitHub access is planned
-  (issues/open/mcp-github-auth.md).
+- Without signing in, GitHub is read from your browser, signed out: public repositories only, and GitHub allows 60
+  requests an hour from your network (a pull request takes a few, and each file two). A private repository, or a
+  used-up limit, says so and opens on jetdiff.com, where you can sign in; or sign in on the connector (below). The
+  server returns only the link, so Claude does not see the code.
 - Full screen and the side panel are not offered everywhere. Where Claude's sandbox refuses web workers, the diff is
   computed on the page itself, which a very large file can make wait for a moment.
 - A local folder does not open by itself in a chat, but Claude can pass its changed files or `git diff`
@@ -414,6 +415,26 @@ Their results are text, in parts of at most 100,000 characters.
   once Claude has finished writing the tool's input, not while it writes (issues/open/mcp-review-loop.md). The viewer is
   no offline app inside Claude.
 
+**Sign in with GitHub.** To open private repositories in the chat, choose **Sign in now** (or **OAuth**) when you add
+the connector at `https://jetdiff.com/mcp`, then **Connect**. jetdiff shows what Claude asks and what it will read;
+**Allow** takes you to GitHub to sign in to jetdiff's GitHub app, and back to Claude. Signing in is optional: without
+it, the connector works as before, with public repositories. Claude fixes a connector's sign-in settings when it is
+added, so a connector added before 0.7.0 (without sign-in) has to be removed and added again to sign in.
+
+- **What jetdiff reads:** with your GitHub access, only what you open in its viewer (pull requests, commits, compares,
+  branches and files), from the repositories its GitHub app is installed on (install it on an organization or account
+  from its GitHub page, github.com/apps/jetdiff-com). It only reads. Claude keeps its own GitHub tools for reading and
+  pushing; it never sees what the viewer reads, nor your GitHub access: the view reads through a tool of the server's
+  that only the view may call (`jetdiff_github_read`, GET only, to `api.github.com` only, the paths the viewer reads
+  and no others, up to 10 MB an answer).
+- **What jetdiff keeps:** nothing. Your GitHub access is sealed (AES-256-GCM, under a key only jetdiff's server has)
+  into the token Claude holds for the connector; GitHub's access token lasts 8 hours, and Claude renews it with GitHub's
+  refresh token, sealed the same way.
+- **Revoke it** on GitHub: Settings, Applications, **Authorized GitHub Apps**, jetdiff-com, **Revoke**. The next read
+  fails and Claude asks you to connect again. Removing the connector in Claude drops Claude's token.
+- Only Claude's own apps may sign in (claude.ai, Desktop, mobile, Cowork, and Claude Code), by the client documents
+  claude.ai publishes.
+
 **Security.** No page of jetdiff.com may be framed (`frame-ancestors 'none'`), and the view in the chat frames nothing:
 Claude runs it in a sandbox of its own origin for this server, under the Content Security Policy its resource asks
 for, which allows scripts, styles, fonts and images from jetdiff.com, connections to `api.github.com`, and nothing
@@ -422,7 +443,8 @@ credentials), as the view loads them from Claude's origin; they are the public f
 keeps nothing of yours and sends GitHub no token; it opens links only through Claude, sends Claude a message only when
 you tap Send, and answers its tools only to the chat. What Claude passes (files, a patch, a title) is shown as text, in
 the editors and with the page's text, never as HTML. The MCP server keeps nothing
-between requests, takes no credentials and holds no secrets; it answers pages of any https site with CORS (no
+between requests and takes no credentials but its own sealed token, which it does not need (a token it did not seal,
+for another address, of another kind or expired gets a 401 that sends Claude to renew it). It answers pages of any https site with CORS (no
 credentials), and refuses a page served over plain http from elsewhere (how a DNS-rebinding page is served) and, on a
 local server, any page that is not local.
 
@@ -443,6 +465,16 @@ line diff, as git's); the view's tools are `js/mcp-tools.js`, which the page ans
 (it declares `tools: {listChanged: true}`; a link's view has no `jetdiff_update`). Monaco's worker, which a page may not start from another origin, starts
 from a blob of the page's own where the sandbox allows that; where it does not, Monaco runs the worker's code on the
 page.
+
+GitHub sign-in (`worker/oauth.js`) follows the MCP authorization spec: the Worker is the authorization server of the
+MCP server (`SIGN_IN_PATHS`: `/mcp`), chained to the GitHub App that Sign in with GitHub uses. The server has
+its protected resource metadata (RFC 9728) at `/.well-known/oauth-protected-resource/mcp`, the authorization server
+its metadata at `/.well-known/oauth-authorization-server` (Client ID Metadata Documents, public clients, PKCE S256, the
+issuer in every answer), and the flow runs at `/oauth/authorize` (the consent page), `/oauth/callback` (GitHub's
+redirect), `/oauth/token` and `/oauth/revoke`. Nothing is stored: every token (the consent form's request, GitHub's
+state, the code, the access and refresh tokens) is sealed with a key derived per kind from the Worker secret
+`MCP_TOKEN_KEY`, its audience in the authenticated data. The code holds GitHub's code and the refresh token GitHub's
+refresh token, which GitHub takes once.
 
 To try it locally, run the
 [ext-apps basic-host](https://github.com/modelcontextprotocol/ext-apps/tree/main/examples/basic-host) (on ports 8080

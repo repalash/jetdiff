@@ -231,10 +231,13 @@
     const TOOL_MS = 25000
     // the message Send writes holds the diff up to this many characters, else points to jetdiff_get_edits
     const MESSAGE_MAX = 8000
+    // how long one read of GitHub through jetdiff's server may take (a large file's contents)
+    const GITHUB_MS = 60000
+    const GITHUB_TOOL = 'jetdiff_github_read'
 
     const host = {capabilities: {}, context: {}, info: {}}
     let input = null // the tool's arguments
-    let opened = null // what the tool opened: {url, label, kind} or {content, label, kind}
+    let opened = null // what the tool opened: {url, label, kind, github?, githubApp?} or {content, label, kind}
     let site = null // where the viewer is now, on jetdiff.com
     let viewer = null, describe = null
     let expanded = false // a phone's card shown as the viewer, where the chat has no full screen
@@ -382,7 +385,8 @@
         if (!url || url.origin !== ORIGIN) {
             return showNotice('error', 'jetdiff did not say what to open', 'The tool\'s result has no jetdiff link. Ask again, or open the link on GitHub.')
         }
-        opened = {url: url.href, label: out.label || shortLink(url.href), kind: out.kind}
+        // github: the connector takes GitHub sign-in (true: signed in, the view reads GitHub through the server)
+        opened = {url: url.href, label: out.label || shortLink(url.href), kind: out.kind, github: out.github, githubApp: out.githubApp}
         // a link's view has no jetdiff_update
         notify('notifications/tools/list_changed')
         site = opened.url
@@ -421,6 +425,8 @@
         viewer = mod.mountViewer($('view'), {
             url: opened.url,
             content: opened.content,
+            github: signedIn() ? readGitHub : undefined,
+            sign: sign(),
             theme: root.dataset.theme === 'light' ? 'light' : 'dark',
             layout: mv.dataset.layout,
             host: {
@@ -485,6 +491,25 @@
         request('ui/update-model-context', {content: [{type: 'text', text}]}).catch(() => { /* the chat keeps what it had */ })
     }
 
+    // ---- GitHub through jetdiff's server, with the connector's sign-in (a private repository)
+    const signedIn = () => opened?.github === true && !!host.capabilities.serverTools
+    const sign = () => ({in: signedIn(), can: opened?.github === false, app: opened?.githubApp})
+
+    /** One GET of GitHub's API through the server's app-only tool: {status, headers, body} (base64), or a TypeError. */
+    async function readGitHub(path, accept) {
+        let timer
+        const late = new Promise((resolve, reject) => { timer = setTimeout(() => reject(new TypeError('GitHub did not answer through jetdiff')), GITHUB_MS) })
+        try {
+            const r = await Promise.race([request('tools/call', {name: GITHUB_TOOL, arguments: {path, accept}}), late])
+            if (r?.isError || !r?.structuredContent) throw new TypeError(textOf(r || {}) || 'jetdiff could not read GitHub')
+            return r.structuredContent
+        } catch (e) {
+            throw e instanceof TypeError ? e : new TypeError(e?.message || 'jetdiff could not read GitHub')
+        } finally {
+            clearTimeout(timer)
+        }
+    }
+
     // ---- the view's tools, for the chat's agent
     let tools = null // the viewer's module, which has them
     async function answerTools(m) {
@@ -512,7 +537,7 @@
             setState('ready')
         } catch (e) {
             console.warn(e)
-            const d = describe(e, opened.label)
+            const d = describe(e, opened.label, sign())
             showNotice('error', d.title, d.text, d.hint, d.retry)
         }
     }

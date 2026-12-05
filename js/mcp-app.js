@@ -9,7 +9,7 @@
 //
 // Inline on a phone, the chat scrolls on a vertical swipe and caps the view's height, so the view is a card there: what
 // the link opened, its files, and the diff in full screen. Elsewhere it is the viewer itself.
-import {getFileContent, getRepo, getTreeFiles, GitHubError, loadChangeSet, paramsToTarget, resolveBranchSpec, targetToParams} from './github.js'
+import {getFileContent, getRepo, getTreeFiles, GitHubError, loadChangeSet, paramsToTarget, resolveBranchSpec, setTransport, targetToParams} from './github.js'
 import {labelForTarget} from './targets.js'
 import {applyTheme, applyThemeCss, ensureLanguage, fullWidthSelection, HOVER, languageForPath, loadMonaco, themeById} from './editor.js'
 import {SideBySideViewer} from './sbs.js'
@@ -51,20 +51,33 @@ export class ViewError extends Error {
     }
 }
 
-/** What went wrong, for the page's notice: {title, text, hint, retry}. `label` names what was opened. */
-export function describeError(e, label = 'this') {
+/**
+ * What went wrong, for the page's notice: {title, text, hint, retry}. `label` names what was opened; `sign` the
+ * connector's GitHub sign-in: {in} (the view reads GitHub through jetdiff's server), {can} (the connector takes one, not
+ * made), `app` the GitHub app's slug.
+ */
+export function describeError(e, label = 'this', sign = {}) {
     if (e instanceof ViewError) return {title: e.title, text: e.message, hint: e.hint, retry: e.retry}
     if (e instanceof GitHubError) {
         if (e.retryAt || /rate limit/i.test(e.message)) {
             const at = e.retryAt ? new Date(e.retryAt).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'}) : ''
+            const again = at ? `: again from ${at}` : ''
+            if (sign.in) return {title: 'GitHub\'s limit for this hour is used up', text: `GitHub allows your sign-in 5,000 requests an hour${again}.`, retry: true}
             return {title: 'GitHub\'s limit for this hour is used up',
-                text: `Inside the chat, jetdiff reads GitHub without signing in, which GitHub allows 60 times an hour from your network${at ? `: again from ${at}` : ''}.`,
-                hint: 'On jetdiff.com you can sign in with GitHub, which has a much higher limit.', retry: true}
+                text: `Inside the chat, jetdiff reads GitHub without signing in, which GitHub allows 60 times an hour from your network${again}.`,
+                hint: sign.can ? 'Sign in to GitHub in this chat\'s jetdiff connector settings for a much higher limit.' : 'On jetdiff.com you can sign in with GitHub, which has a much higher limit.', retry: true}
         }
         if (e.status === 404 || e.status === 403) {
+            const said = e.message.replace(/: sign in or add a GitHub token$/, '')
+            if (sign.in) {
+                return {title: `jetdiff cannot read ${label}`,
+                    text: `${said}. jetdiff reads GitHub here with your GitHub sign-in, which reaches the repositories its GitHub app is installed on.`,
+                    hint: `Install jetdiff's GitHub app on the repository's owner${sign.app ? `: github.com/apps/${sign.app}` : ''}.`}
+            }
             return {title: `jetdiff cannot read ${label}`,
-                text: `${e.message.replace(/: sign in or add a GitHub token$/, '')}. Inside the chat, jetdiff reads GitHub without signing in, so it shows public repositories only.`,
-                hint: 'jetdiff.com opens private repositories once you sign in there.'}
+                text: `${said}. Inside the chat, jetdiff reads GitHub without signing in, so it shows public repositories only.`,
+                hint: sign.can ? 'Sign in to GitHub in this chat\'s jetdiff connector settings to open private repositories here, or open it on jetdiff.com.'
+                    : 'jetdiff.com opens private repositories once you sign in there.'}
         }
         if (e.network) return {title: 'GitHub could not be reached', text: 'Check the network connection, then try again.', retry: true}
         if (e.stalled) return {title: 'GitHub did not answer', text: e.message + '.', retry: true}
@@ -80,6 +93,21 @@ const dataUrl = (blob) => new Promise((resolve, reject) => {
     r.onerror = () => reject(r.error)
     r.readAsDataURL(blob)
 })
+
+const API = 'https://api.github.com'
+
+/**
+ * github.js's requests through `read(path, accept)`, the page's call of the server's GitHub tool ({status, headers, body}
+ * with the body in base64): a Response each. What fails on the way is a network error to github.js.
+ */
+function serverTransport(read) {
+    return async (url, {method, accept}) => {
+        if (method !== 'GET' || !url.startsWith(API + '/')) throw new TypeError('jetdiff reads GitHub through its server with GET only')
+        const r = await read(url.slice(API.length), accept)
+        const bytes = Uint8Array.from(atob(r.body || ''), (c) => c.charCodeAt(0))
+        return new Response(r.status === 204 || r.status === 304 ? null : bytes, {status: r.status, headers: r.headers || {}})
+    }
+}
 
 const kb = (c) => (c?.size != null ? `${(c.size / 1024).toFixed(1)} KB` : '')
 const dirName = (path) => path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : ''
@@ -106,16 +134,19 @@ function lineAt(ed, y) {
  * `host`: what the page does for it: openLink(url), fullscreen() (a promise of whether the chat went full screen),
  * info({title, label, state, kind}) for the page's header, where(url) (where the viewer is, for Open on jetdiff.com),
  * cardHeight(px), edited({files, additions, deletions}) when the user's edits change, and context(text): where the user
- * is, in a line.
+ * is, in a line. `github(path, accept)`: GitHub read through jetdiff's server with the connector's sign-in (a link's
+ * private repository); `sign`: that sign-in, for what the view says ({in, can, app}, describeError).
  */
-export function mountViewer(root, {url, content, theme = 'dark', layout = 'inline', host}) {
-    return new Viewer(root, {url, content, theme, layout, host})
+export function mountViewer(root, {url, content, theme = 'dark', layout = 'inline', host, github, sign}) {
+    return new Viewer(root, {url, content, theme, layout, host, github, sign})
 }
 
 export {listTools, callTool} from './mcp-tools.js'
 
 class Viewer {
-    constructor(root, {url, content, theme, layout, host}) {
+    constructor(root, {url, content, theme, layout, host, github, sign = {}}) {
+        this.sign = sign
+        if (github) setTransport(serverTransport(github))
         if (content) {
             this.content = content
             this.site = null
@@ -256,7 +287,7 @@ class Viewer {
     load() {
         this.loadError = null
         this.ready = this._load().catch((e) => {
-            this.loadError = describeError(e, this.label).text
+            this.loadError = describeError(e, this.label, this.sign).text
             throw e
         })
         return this.ready
@@ -486,7 +517,7 @@ class Viewer {
 
     _fileError(f, e) {
         this._loading(false)
-        const d = describeError(e, f ? f.path : this.label)
+        const d = describeError(e, f ? f.path : this.label, this.sign)
         this._message(esc(d.title), `<div class="dim small">${esc(d.text)}</div>${d.retry ? '<button type="button" class="btn mv-retry">Try again</button>' : ''}`)
     }
 
@@ -1282,6 +1313,7 @@ class Viewer {
     }
 
     dispose() {
+        setTransport(null)
         this.ctl?.abort()
         this.fileCtl?.abort()
         window.removeEventListener('keydown', this.onKey, true)

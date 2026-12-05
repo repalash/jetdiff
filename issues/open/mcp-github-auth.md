@@ -1,113 +1,72 @@
 # MCP App: GitHub sign-in on the connector (private repositories)
 
-Today the MCP server keeps no secrets and reads nothing from GitHub. The view in the chat (`js/mcp-app.js`) reads
-GitHub from the user's browser, signed out: public repositories only, at 60 requests an hour per network. The view
-cannot sign in by itself. Its storage belongs to the chat's sandbox origin, GitHub's sign-in page refuses to be framed,
-and the sandbox opens no pop-up.
+## Done (0.7.0)
 
-Decided by the user: sign in when the connector is added. In Claude: add `https://jetdiff.com/mcp`, press Connect,
-sign in with GitHub. The view then reads GitHub through jetdiff's server with the user's GitHub access, private
-repositories included. No file contents go through the model. Claude keeps reading GitHub and pushing with its own
-GitHub tools, and jetdiff's server is not a GitHub proxy for the model.
+GitHub sign-in on the MCP connector, on `https://jetdiff.com/mcp` itself: one server and one address.
 
-Phase 1 (research and design) is below. Nothing is built yet.
+A connector added before 0.7.0 keeps working without sign-in. To sign in, the user removes it and adds it again with
+"Sign in now", because Claude fixes a connector's sign-in settings when it is added.
 
-## What the sources say
+- **Authorization server** (`worker/oauth.js`):
+  - Discovery: protected resource metadata at `/.well-known/oauth-protected-resource/mcp`, and the
+    authorization server's metadata at `/.well-known/oauth-authorization-server`, which advertises CIMD, public
+    clients, S256 and `iss`.
+  - The flow: `/oauth/authorize` (the consent page, no script, its form bound to a nonce cookie and to this origin),
+    `/oauth/callback`, `/oauth/token` (codes and refreshes) and `/oauth/revoke`. The GitHub App needs one more callback
+    URL: `https://jetdiff.com/oauth/callback`.
+- **Nothing is stored.**
+  - Tokens are sealed with AES-256-GCM, under a key derived per kind of token from `MCP_TOKEN_KEY`, with the audience
+    in the associated data. `MCP_TOKEN_KEY_PREVIOUS` still opens tokens while keys rotate.
+  - GitHub takes its code and its refresh tokens once, so a code or a refresh token works once here too.
+- **Clients:** Claude's only, by their Client ID Metadata Documents, read only for the allowed IDs:
+  - `https://claude.ai/oauth/mcp-oauth-client-metadata` (claude.ai, Desktop, mobile, Cowork): its callback
+    `https://claude.ai/api/mcp/auth_callback`, and the claude.com one Anthropic's docs say may follow.
+  - `https://claude.ai/oauth/claude-code-client-metadata` (Claude Code): its loopback redirects, on any port.
+  - No DCR.
+- **Sign-in stays optional.**
+  - A request without a token works as before 0.7.0.
+  - A token that is not valid gets a 401 with `resource_metadata`.
+  - A call of the view's GitHub tool without a token gets a 401, which may let Claude ask the user to sign in.
+- **The view's GitHub tool** (`worker/github-read.js`): `jetdiff_github_read`, app-only. It sends GET only, to
+  api.github.com only, follows no redirects, takes only the paths `js/github.js` reads, and stops at 10 MB. A 401 from
+  GitHub (the token was revoked) is a 401 to the client.
+- **The view** (`mcp/app.html`, `js/mcp-app.js`): signed in, it reads every GitHub request through that tool
+  (`js/github.js` `setTransport`). Signed out, it reads public repositories from the browser as before, and a private
+  one says to sign in on the connector.
+- **No GitHub webhook:** a revoked GitHub token fails at GitHub, and Claude then asks the user to connect again.
 
-- MCP authorization (2025-11-25, and 2026-07-28, which matches the draft):
-  - Authorization is optional for a server.
-  - A protected server serves RFC 9728 protected resource metadata, announced by a 401 with
-    `WWW-Authenticate: Bearer resource_metadata=…`, or found at `/.well-known/oauth-protected-resource[/mcp]`.
-  - Clients must send `resource` (RFC 8707) and use PKCE S256.
-  - Servers must check that each token was issued for them (its audience), must answer an invalid or expired token
-    with 401, and must not pass the client's token through to another API.
-  - Client ID Metadata Documents (CIMD) are preferred. Dynamic client registration is deprecated in 2026-07-28.
-  - 2026-07-28 adds RFC 9207: the `iss` parameter in authorization responses (SHOULD), and the metadata flag
-    `authorization_response_iss_parameter_supported`.
-  - Its stateless transport changes nothing for auth: the bearer token goes on every request, as before.
-  - A proxy server with a static upstream client ID (jetdiff's GitHub App) must ask the user's consent for each
-    dynamically registered client before it forwards them to GitHub (the confused-deputy rule).
-  - https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization,
-    https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization
-- Claude:
-  - The callback is `https://claude.ai/api/mcp/auth_callback`; Claude Code uses its own CIMD and a loopback redirect.
-  - Claude uses CIMD when the authorization server metadata advertises both
-    `client_id_metadata_document_supported: true` and `none` in `token_endpoint_auth_methods_supported`. Otherwise
-    it uses DCR.
-  - Sign-in starts only on an HTTP 401 with `WWW-Authenticate` (a header on a 200 is ignored). Claude uses only the
-    first authorization server listed.
-  - Endpoints get 10 s, refreshes 30 s.
-  - Claude refreshes 5 minutes before expiry and on a 401. It expects `invalid_grant` when a refresh token is dead,
-    and expects refresh tokens rotated for public clients.
-  - The custom connector dialog offers "Sign in now" or "Sign in when needed" (lazy authentication: the server
-    answers 401 only for the calls that need an account). A connector's authentication settings cannot be changed
-    after it is added.
-  - https://claude.com/docs/connectors/building/authentication,
-    https://claude.com/docs/connectors/building/lazy-authentication,
-    https://claude.com/docs/connectors/custom/add-unlisted
-- MCP Apps:
-  - A tool with `_meta.ui.visibility: ["app"]` is left out of the model's tool list. The host rejects an app's call to
-    a tool not marked for apps, and app-only tools work only from the same server's connection.
-  - The spec does not say whose credentials a view's calls carry.
-  - The SDK's authorization guide has the host run OAuth on a 401 from a view's `callServerTool` and retry the call
-    ("the host manages the entire OAuth flow").
-  - Claude says a view's calls to its own server's tools need no user approval.
-  - `structuredContent` and `_meta` of a result are "not added to model context".
-  - https://github.com/modelcontextprotocol/ext-apps/blob/main/specification/2026-01-26/apps.mdx,
-    https://apps.extensions.modelcontextprotocol.io/api/documents/authorization.html,
-    https://claude.com/docs/connectors/building/mcp-apps/app-tools
-- GitHub App user tokens:
-  - A token starts with `ghu_` and lasts 8 hours. Its refresh token starts with `ghr_`, lasts 6 months, and works
-    once: using it ends the old pair.
-  - The web flow takes PKCE S256 and `redirect_uri`. An app can have up to 10 callback URLs.
-  - Scopes do nothing for GitHub Apps. A token reaches only what both the user and the app can reach, on accounts
-    where the app is installed.
-  - `DELETE /applications/{client_id}/grant` revokes all of a user's tokens for the app.
-  - The `github_app_authorization` webhook says when a user revoked the app.
-  - 5,000 requests an hour per user.
-  - https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app,
-    …/refreshing-user-access-tokens, https://docs.github.com/en/rest/apps/oauth-applications,
-    https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api
-- Cloudflare:
-  - workers-oauth-provider:
-    - Stores clients, grants and token hashes in KV, with `props` encrypted (AES-GCM) under the token.
-    - Rotates refresh tokens, and the previous one stays valid until its replacement is first used.
-    - Binds each token to one resource.
-    - Supports CIMD, DCR, PKCE, RFC 8707, RFC 9728 and RFC 7009, plus `tokenExchangeCallback` to refresh an upstream
-      token.
-    - https://github.com/cloudflare/workers-oauth-provider (docs/authorization-server.md, docs/upstream-sign-in.md)
-  - KV on the Free plan allows 1,000 writes a day, and its changes can take 60 s or more to reach other locations.
-    Workers on the Free plan get 10 ms of CPU per request.
-    https://developers.cloudflare.com/kv/platform/limits/, https://developers.cloudflare.com/kv/concepts/how-kv-works/,
-    https://developers.cloudflare.com/workers/platform/limits/
+## Left
 
-## Design (proposed)
+- **Check in Claude** (not verified):
+  - whether "Sign in now" signs in when tokenless requests also succeed;
+  - whether Claude sends the connector's token on the view's own calls of server tools;
+  - what a 401 on such a call does (a Connect card, or an error the view shows);
+  - whether Claude limits how large a server tool's result to a view may be (files up to 10 MB, in base64).
+- **Rotate the key:**
+  1. Generate a new key (`openssl rand -base64 32`).
+  2. Move the current value to `MCP_TOKEN_KEY_PREVIOUS` (`npx wrangler secret put MCP_TOKEN_KEY_PREVIOUS`).
+  3. Set the new one as `MCP_TOKEN_KEY` (`npx wrangler secret put MCP_TOKEN_KEY`).
+  4. After 6 months (the longest a refresh token lives), delete `MCP_TOKEN_KEY_PREVIOUS`
+     (`npx wrangler secret delete MCP_TOKEN_KEY_PREVIOUS`).
+  - If a key leaked: replace it without keeping the old one, and everyone signs in again.
+- **Refresh races:** GitHub takes a refresh token once, so two refreshes of the same token at once leave the second
+  with `invalid_grant`, and the user signs in again. Nothing is stored to answer the second from the first. Watch for
+  it in Claude.
+- **Revocation from Claude:** `/oauth/revoke` revokes an access token's GitHub token; a refresh token alone cannot be
+  revoked there (GitHub revokes by access token). Claude may not call it when a connector is removed; GitHub's
+  Authorized GitHub Apps page revokes everything.
 
-- jetdiff's Worker is its own authorization server, chained to the GitHub App it already has. All of its endpoints
-  live under the origin:
-  - `/.well-known/oauth-protected-resource[/mcp]`
-  - `/.well-known/oauth-authorization-server`, advertising CIMD, `none`, S256 and `iss`
-  - `/mcp/oauth/authorize`: checks the client, then shows a consent page
-  - `/mcp/oauth/callback`: GitHub's redirect
-  - `/mcp/oauth/token`: form-encoded, for codes and refreshes
-  - `/mcp/oauth/revoke`
-- Nothing is stored. Every token is sealed with AES-256-GCM under a key in a Worker secret, with one subkey per kind
-  and the audience in the associated data:
-  - the authorize request inside the GitHub `state`;
-  - jetdiff's authorization code, which holds GitHub's code (GitHub makes it single-use) and the client's PKCE
-    challenge;
-  - the access token, which holds the GitHub access token and expires when it does;
-  - the refresh token, which holds the GitHub refresh token and the client ID.
-  - A refresh exchanges GitHub's refresh token, which works once, and seals the new pair.
-- App-only tools (`visibility: ["app"]`) read GitHub with the user's token:
-  - GET only, from api.github.com only.
-  - A fixed allowlist of the paths `js/github.js` reads (pull request, its files and commits, a commit, a compare,
-    contents, trees, branches, the repository).
-  - Each call presents a ticket the server put in `open_in_jetdiff`'s result `_meta`, which the model does not see.
-    The ticket is bound to the user, the repository and an expiry.
-  - The view reroutes `js/github.js`'s `request()` through these tools when the connector is signed in, and keeps
-    reading public repositories from the browser otherwise.
+## Sources
 
-Open: sign-in required or optional; which MCP clients may sign in (Claude's only, or any HTTPS CIMD); whether the
-Worker is on the Free plan (10 ms CPU for passing file contents through). See the report of 2026-12-05 for the full
-comparison of the ways to store the tokens and the risks.
+- MCP authorization: https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization,
+  https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization
+- Claude: https://claude.com/docs/connectors/building/authentication,
+  https://claude.com/docs/connectors/building/lazy-authentication, https://claude.com/docs/connectors/custom/add-unlisted,
+  https://claude.com/docs/connectors/building/mcp-apps/app-tools; the client documents at the two claude.ai URLs above
+  (read 2026-12-05).
+- MCP Apps: https://github.com/modelcontextprotocol/ext-apps/blob/main/specification/2026-01-26/apps.mdx,
+  https://apps.extensions.modelcontextprotocol.io/api/documents/authorization.html
+- GitHub:
+  https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app,
+  https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/refreshing-user-access-tokens,
+  https://docs.github.com/en/rest/apps/oauth-applications

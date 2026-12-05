@@ -3,6 +3,15 @@
 What changed in each version of jetdiff deployed to [jetdiff.com](https://jetdiff.com). The version is
 `package.json`'s; a new feature raises the minor number, a fix the patch number (0.x while jetdiff is young).
 
+## 0.7.0 — 2026-12-05
+
+- jetdiff in Claude can open private repositories, once you sign in with GitHub on the connector: add
+  `https://jetdiff.com/mcp` with "Sign in now", press Connect, allow jetdiff, and sign in on GitHub. jetdiff then reads,
+  with your GitHub access, only what you open in its viewer, and keeps nothing: Claude does not see what the viewer
+  reads. Revoke it any time on GitHub (Settings, Applications, Authorized GitHub Apps). Signing in is optional: without
+  it, everything works as before. A connector you added earlier has to be removed and added again to sign in, as
+  Claude fixes a connector's sign-in settings when it is added.
+
 ## 0.6.3 — 2026-12-05
 
 - jetdiff in Claude: switching files on a slow device no longer risks an error while the next file's diff is worked out

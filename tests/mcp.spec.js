@@ -51,9 +51,10 @@ test('notifications and a client\'s responses are accepted with 202 and no body;
     expect(await rpc(request, 'ping')).toEqual({jsonrpc: '2.0', id: 1, result: {}})
 })
 
-test('tools/list: open_in_jetdiff, read-only, with its MCP App', async ({request}) => {
+test('tools/list: open_in_jetdiff, read-only, with its MCP App; the view\'s GitHub tool for the app only (a server that takes sign-in)', async ({request}) => {
     const {result: {tools}} = await rpc(request, 'tools/list')
-    expect(tools.map((t) => t.name)).toEqual(['open_in_jetdiff'])
+    expect(tools.map((t) => [t.name, t._meta.ui.visibility])).toEqual([['open_in_jetdiff', ['model', 'app']], ['jetdiff_github_read', ['app']]])
+    expect(tools[1].annotations).toMatchObject({readOnlyHint: true})
     const [tool] = tools
     expect(tool.description).toMatch(/side-by-side.*pull request/)
     // what the agent sends costs output tokens: a link first, a patch for a big change
@@ -199,7 +200,7 @@ test('2026-07-28: server/discover, results with their type, identity and caching
         capabilities: {tools: {}, resources: {}, extensions: {'io.modelcontextprotocol/ui': {}}}, ttlMs: expect.any(Number), cacheScope: 'public',
         _meta: {'io.modelcontextprotocol/serverInfo': {name: 'jetdiff', version}}})
     const list = await (await modern(request, 'tools/list')).json()
-    expect(list.result).toMatchObject({resultType: 'complete', tools: [{name: 'open_in_jetdiff'}], cacheScope: 'public'})
+    expect(list.result).toMatchObject({resultType: 'complete', tools: [{name: 'open_in_jetdiff'}, {name: 'jetdiff_github_read'}], cacheScope: 'public'})
     const called = await (await modern(request, 'tools/call', {name: 'open_in_jetdiff', arguments: {url: 'o/r#1'}})).json()
     expect(called.result).toMatchObject({resultType: 'complete', structuredContent: {label: 'o/r#1'}, _meta: {'io.modelcontextprotocol/serverInfo': {name: 'jetdiff'}}})
     expect(called.result.ttlMs).toBeUndefined()
