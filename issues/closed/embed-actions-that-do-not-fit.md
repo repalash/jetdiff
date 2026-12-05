@@ -11,3 +11,8 @@ offered, and no service worker is registered. Still offered, and failing or poin
   which the page could pass on as it passes links.
 
 Hide them when embedded, or route downloads through the page.
+
+No longer applies (0.5.0): the MCP App draws a read-only viewer in the chat's own sandbox (mcp/app.html,
+js/mcp-app.js) instead of framing the app, so /embed and js/embed.js are gone, and with them the embedded start page
+and its actions. The viewer offers only what works there, and Open on jetdiff.com for the rest
+(issues/open/mcp-view-more-of-jetdiff.md).

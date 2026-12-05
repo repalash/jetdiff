@@ -7,3 +7,7 @@
 - Which cache keys belong to a repository (`/repos/o/r/`, `repo:o/r`) is written in offline.js (`removeRepo`) and tools/make-pack.py.
 - The cache names are literals in sw.js and constants in github.js.
 - `FONT` in main.js repeats the CSS `--code-font` (Monaco needs the string).
+- The MCP App's viewer (mcp-app.js) repeats main.js's diff plumbing, as main.js runs the site on import: the hidden diff
+  editor that computes line changes (`computeDiff`, `waitForDiff`, `setDiffModels`, `DIFF_TIME`), the unified view's
+  steps (`uniStepIndex`, `uniGoTo`, `lineAt`), the file labels, and `FONT`, `fontSize` and the file keys. A module of
+  their own (diff.js) would serve both.

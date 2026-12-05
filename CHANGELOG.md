@@ -3,6 +3,15 @@
 What changed in each version of jetdiff deployed to [jetdiff.com](https://jetdiff.com). The version is
 `package.json`'s; a new feature raises the minor number, a fix the patch number (0.x while jetdiff is young).
 
+## 0.5.0 — 2026-12-05
+
+- jetdiff in Claude draws its viewer right in the conversation, instead of showing jetdiff.com inside it, which Claude
+  allows only for some organizations: it now shows wherever Claude shows apps. It has what Claude opened, with its title
+  and state, the changed files and IntelliJ's side-by-side diff (or the unified one), F7 from difference to difference
+  and on into the next file, and Collapse Unchanged Fragments, in IntelliJ Dark or Light as Claude is dark or light. On
+  a phone it is a card with the files, and the diff opens full screen. It is read-only and reads public repositories:
+  editing, the Log and the Timeline, and private repositories are one click away on jetdiff.com.
+
 ## 0.4.0 — 2026-12-05
 
 - jetdiff in Claude: add `https://jetdiff.com/mcp` as a custom connector, and Claude can open a GitHub pull request,
