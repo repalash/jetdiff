@@ -2,7 +2,7 @@
 // the files the static asset server answers without it (the libraries).
 
 // index.html's import map, the app's one inline script (npm run vendor writes this when the libraries change)
-export const IMPORT_MAP_HASH = 'sha256-sr1wG3TDvNEMcbEfW3oiKKYq9///5w5gTYijhCYFQcA='
+export const IMPORT_MAP_HASH = 'sha256-4ZeIcQwY4+ZsrNjs+efvxJR5Msz97XCoLRvFo0KAGM0='
 
 // Only what the app needs. Everything it runs comes from the site (the libraries too, in vendor/). Monaco sets inline
 // styles. Images: the site, the diff's own blob: and data: images, and any https image, as Markdown previews show remote
