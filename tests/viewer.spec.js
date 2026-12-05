@@ -1,5 +1,5 @@
 import fs from 'node:fs'
-import {test, expect, ready, recorded, FIXTURE_DIR, PR} from './fixture.js'
+import {test, expect, ready, recorded, fakePr, FIXTURE_DIR, PR} from './fixture.js'
 
 const fileParam = (page) => new URL(page.url()).searchParams.get('file')
 const tabParams = (page) => ['tabs', 'tab'].map((k) => new URL(page.url()).searchParams.get(k))
@@ -28,6 +28,31 @@ test('switches to the unified viewer and back', async ({page}) => {
     await expect(page.locator('.monaco-diff-editor:visible')).toBeVisible()
     await page.locator('#btn-sbs').click()
     await expect(page.locator('.sbs-right .view-lines')).toBeVisible()
+})
+
+test('an added or a deleted file is one editor of its own lines, at full width, in the side-by-side and the unified view', async ({page}) => {
+    const {url} = fakePr(page.github, 941, [{filename: 'old.txt', status: 'removed', old: 'a\nb\n', additions: 0, deletions: 2},
+        {filename: 'new.txt', status: 'added', new: 'c\n', additions: 1, deletions: 0}])
+    const check = async (file, one) => {
+        await page.locator(`.tr-file[data-file="${file}"]`).click()
+        await ready(page)
+        await expect(page.locator('#view-sbs')).toHaveClass(/\bactive\b/)
+        await expect(page.locator('.monaco-diff-editor:visible')).toHaveCount(0)
+        await expect(page.locator('#view-sbs .sbs')).toHaveClass(new RegExp(`\\bone-${one}\\b`))
+        await expect(page.locator('#diff-count')).toHaveText('1 difference')
+        const [sbs, side] = await page.evaluate((s) => [document.querySelector('#view-sbs .sbs').clientWidth, document.querySelector(`#view-sbs .sbs-${s}`).clientWidth], one === 'L' ? 'left' : 'right')
+        expect(side).toBeGreaterThan(sbs * 0.9)
+        // the change is the file's lines, not the empty line after its last line break
+        const lines = one === 'L' ? 2 : 1
+        await expect(page.locator(`#view-sbs .sbs-${one === 'L' ? 'left' : 'right'} .view-overlays .dl-${one === 'L' ? 'del' : 'ins'}`)).toHaveCount(lines)
+    }
+    await page.goto(url)
+    await ready(page)
+    await check('old.txt', 'L')
+    await check('new.txt', 'R')
+    await page.locator('#btn-unified').click()
+    await check('old.txt', 'L')
+    await check('new.txt', 'R')
 })
 
 test('shows a changed Markdown file as a rich diff, and as code', async ({page}) => {

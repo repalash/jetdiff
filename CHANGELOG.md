@@ -3,6 +3,12 @@
 What changed in each version of jetdiff deployed to [jetdiff.com](https://jetdiff.com). The version is
 `package.json`'s; a new feature raises the minor number, a fix the patch number (0.x while jetdiff is young).
 
+## 0.6.2 — 2026-12-05
+
+- An added or a deleted file shows as one editor of its own lines, at full width, in both the side-by-side and the
+  unified view: no empty line marked as added or removed after its last line, and a deleted file no longer takes half
+  the width.
+
 ## 0.6.1 — 2026-12-05
 
 - jetdiff in Claude looks more like jetdiff.com: the header names what is open as the site's title bar does (the

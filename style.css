@@ -648,6 +648,7 @@ a.btn { text-decoration: none; }
 .menu-sub code { font-size: 11px; }
 
 .sbs.one-L .sbs-right, .sbs.one-L .sbs-divider, .sbs.one-R .sbs-left, .sbs.one-R .sbs-divider { display: none; }
+.sbs.one-L .sbs-left { width: 100%; }
 .sbs.one-L .sbs-head, .sbs.one-R .sbs-head { grid-template-columns: 1fr !important; }
 .sbs.one-L .sbs-head-left, .sbs.one-R .sbs-head-left { grid-column: 1; }
 .sbs.one-L .sbs-head-right, .sbs.one-R .sbs-head-right { display: none; }

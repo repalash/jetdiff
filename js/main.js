@@ -125,6 +125,9 @@ const settings = {
 const viewMode = () => settings.view || (mobileQuery.matches ? 'unified' : 'sbs')
 /** 'sbs': the IDE-style side-by-side viewer; 'monaco': Monaco's diff editor (unified, or aligned side-by-side). */
 const renderer = () => viewMode() === 'sbs' && !settings.align ? 'sbs' : 'monaco'
+// an added or deleted file is the side-by-side viewer's one editor in either view: Monaco's diff of it against an empty
+// side would show that side's one empty line as a change
+const sbsFor = (f) => renderer() === 'sbs' || f.status === 'added' || f.status === 'removed'
 const fontSize = () => settings.fontSize || (mobileQuery.matches ? 12 : 13)
 const lineHeight = () => Math.round(fontSize() * 1.54)
 
@@ -2383,11 +2386,13 @@ function fileLoad() {
 
 /** The line changes of a file; an added or removed file is one change. Null once `stale()` (a newer load started). */
 async function fileChanges(f, original, modified, stale) {
+    // the change ends at the last line with text: the empty line after a final line break is not one of the file's
+    const lines = (m) => m.getLineCount() - (m.getLineCount() > 1 && m.getLineContent(m.getLineCount()) === '' ? 1 : 0)
     if (f.status === 'added') {
-        return [{originalStartLineNumber: 0, originalEndLineNumber: 0, modifiedStartLineNumber: 1, modifiedEndLineNumber: modified.getLineCount()}]
+        return [{originalStartLineNumber: 0, originalEndLineNumber: 0, modifiedStartLineNumber: 1, modifiedEndLineNumber: lines(modified)}]
     }
     if (f.status === 'removed') {
-        return [{originalStartLineNumber: 1, originalEndLineNumber: original.getLineCount(), modifiedStartLineNumber: 0, modifiedEndLineNumber: 0}]
+        return [{originalStartLineNumber: 1, originalEndLineNumber: lines(original), modifiedStartLineNumber: 0, modifiedEndLineNumber: 0}]
     }
     return computeDiff(original, modified, stale)
 }
@@ -2577,7 +2582,7 @@ async function openFileAt(i, push = true, keepScroll = false, land = 0) {
     // draw them again once it has tokenized the original, but misses it: issues/open/unified-deleted-lines-colors.md),
     // so a small original with deletions is tokenized up front. Monaco tokenizes the rest as it is shown: a big file's
     // deleted lines show without colors, as tokenizing 19,000 lines up front froze a phone for 40 s.
-    if (!preview && renderer() === 'monaco' && uniInline() && f.deletions !== 0 && original.getLineCount() <= TOKENIZE_UP_FRONT)
+    if (!preview && !sbsFor(f) && uniInline() && f.deletions !== 0 && original.getLineCount() <= TOKENIZE_UP_FRONT)
         original.tokenization.forceTokenization(original.getLineCount())
     $('#seg-md').hidden = !isMarkdown(f.path)
     $('#btn-md-preview').classList.toggle('on', preview)
@@ -2589,7 +2594,7 @@ async function openFileAt(i, push = true, keepScroll = false, land = 0) {
             if (id !== state.fileLoadId) return
             if (state.unified) setDiffModels(state.unified, null)
             if (!await showMarkdownPreview(f, original.getValue(), modified.getValue(), changes, labels, id, keepScroll, land)) return
-        } else if (renderer() === 'sbs') {
+        } else if (sbsFor(f)) {
             const changes = await fileChanges(f, original, modified, stale)
             if (id !== state.fileLoadId) return
             showView('sbs')
@@ -3489,7 +3494,7 @@ function onEdited(f, side, original, modified, id) {
     editTimer = setTimeout(async () => {
         try {
             const stale = () => id !== state.fileLoadId || modified.isDisposed() || original.isDisposed()
-            if (stale() || renderer() !== 'sbs' || !state.sbs) return
+            if (stale() || state.view !== 'sbs' || !state.sbs) return
             const changes = await fileChanges(f, original, modified, stale).catch((e) => { if (e instanceof DiffTooLarge) return null; throw e })
             if (!changes || stale()) return
             state.sbs.updateChanges(changes)

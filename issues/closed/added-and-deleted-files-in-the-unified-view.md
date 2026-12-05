@@ -11,3 +11,6 @@ for `.sbs.one-L` too), where an added file's takes the whole width.
 The MCP App's view (js/mcp-app.js, 0.6.1) shows such a file in the side-by-side viewer's one editor in either view,
 the change ending at the last line with text, and the deleted file's editor at full width (mcp/app.html). The site could
 do the same.
+
+Fixed in 0.6.2: main.js shows such a file in the side-by-side viewer's one editor in either view (`sbsFor`), its change
+ending at the last line with text (`fileChanges`), and style.css gives a deleted file's editor the full width.
