@@ -54,7 +54,8 @@ export const test = base.extend({
     },
     page: async ({page, github}, use) => {
         const errors = []
-        page.on('pageerror', (e) => errors.push(e.message))
+        // the stack too: Monaco rethrows a listener's error with the original's stack folded into its message, frames cut
+        page.on('pageerror', (e) => errors.push(e.stack || e.message))
         page.github = github
         await use(page)
         expect(errors.filter((m) => !/Canceled/.test(m))).toEqual([])
