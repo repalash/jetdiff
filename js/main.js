@@ -1,5 +1,5 @@
 import {
-    accountIdentity, answerSnapshot, authConfig, branchHead, commitFiles, compareDots, createBranch, findPullRequest, getFileContent, getGitCommit, getPullHead, getRepo, getTimeline, getTreeFiles, getViewer, isBranchName,
+    accountIdentity, answerSnapshot, authConfig, branchHead, commitFiles, createBranch, findPullRequest, getFileContent, getGitCommit, getPullHead, getRepo, getTimeline, getTreeFiles, getViewer, isBranchName,
     listBranches, moveBranch, getToken, signedIn, signIn, signOut, takeSignInToken, getViewedStates, GitHubError, loadChangeSet, resolveBranchSpec,
     httpsUrl, otherSite, PACK_ANSWER, paramsToTarget, RATE_LIMITED, parseTarget, listPullRequests, searchCode, searchMyPullRequests, setFileViewed, setSnapshot, setToken, snapshotInfo, snapshotName, snapshotRepos,
     snapshotToAsk, targetParamsError, targetToParams, TIMELINE_MAX,
@@ -8,6 +8,7 @@ import {
     applyTheme, applyThemeCss, DEFAULT_THEME, ensureLanguage, fullWidthSelection, HOVER, languageForPath, languageName, loadMonaco,
     MONACO_THEME, themeById, THEMES, diffFill,
 } from './editor.js'
+import {labelForTarget} from './targets.js'
 import {SideBySideViewer} from './sbs.js'
 import {FileTree} from './tree.js'
 import {fileIcon, icons, isImagePath} from './icons.js'
@@ -437,14 +438,6 @@ function addRecent(target, title) {
     const list = recents().filter((r) => r.key !== key)
     list.unshift({key, title, label: labelForTarget(target), at: Date.now()})
     store.set('recent', list.slice(0, 15))
-}
-function labelForTarget(t) {
-    if (t.type === 'pr') return prKey(t)
-    if (t.type === 'folder') return t.with ? `${t.name} ↔ ${t.with}` : t.name
-    if (t.kind === 'repo') return repoName(t)
-    if (t.type === 'branch') return t.spec ? `${repoName(t)}/${t.kind}/${t.spec}` : `${repoName(t)}:${t.branch}`
-    if (t.type === 'commit') return `${repoName(t)}@${short(t.sha)}`
-    return `${repoName(t)} ${t.base}${compareDots(t)}${t.head}`
 }
 
 const TITLE = 'jetdiff · Code changes in an IDE-style side-by-side diff'
@@ -1110,11 +1103,31 @@ async function route(force = false) {
     const file = params.get('file')
     const key = targetToParams(target).toString()
     if (!force && state.cs && state.key === key) {
-        if (file && file !== currentFile()?.path) selectFile(file, false)
+        if (file && file !== currentFile()?.path) await selectFile(file, false)
+        if (line) revealLinkLine(file, line)
         return
     }
     state.key = key
-    await openTarget(target, file)
+    await openTarget(target, file, line)
+}
+
+/** The line a link names in its file (`&line=`, as the MCP server writes it), or null. */
+function linkLine(params) {
+    const n = +params.get('line')
+    return Number.isInteger(n) && n >= 1 ? n : null
+}
+
+/**
+ * Shows a link's line in the file it names, once open: the new version's line (the old one's in a deleted file), as
+ * GitHub's links name a line; a Markdown preview has no lines to go to.
+ */
+function revealLinkLine(path, line) {
+    const f = currentFile()
+    if (f?.path !== path) return
+    const old = f.status === 'removed'
+    const ed = isShown('file') ? state.fileEd : isShown('sbs') ? (old ? state.sbs.left : state.sbs.right)
+        : isShown('unified') ? (old && viewMode() === 'sbs' ? state.unified.getOriginalEditor() : state.unified.getModifiedEditor()) : null
+    if (ed?.getModel()) reveal(ed, Math.min(line, ed.getModel().getLineCount()), 1)
 }
 
 /**
@@ -1126,6 +1139,7 @@ async function openSpec(target) {
     const finding = target.kind === 'repo' ? `Finding ${repoName(target)}'s default branch on GitHub…` : `Finding the branch of ${target.spec} in ${repoName(target)} on GitHub…`
     const splash = $('#splash-status')
     if (!$('#app').hidden) setLoading(true)
+    const line = file && linkLine(params)
     const closeFinding = !$('#landing').hidden ? toast(finding, 'info', 30000) : null
     if ($('#app').hidden && $('#landing').hidden && splash) splash.textContent = finding
     let r
@@ -1147,12 +1161,16 @@ async function openSpec(target) {
             + `jetdiff opens a branch from a GitHub ${target.kind} link (not a tag or a commit yet)`})
     }
     const p = targetToParams({type: 'branch', owner: target.owner, repo: target.repo, branch: r.branch})
-    if (r.path) p.set('file', r.path)
+    // the link's own file= (a repository's), and its line=, go along
+    const asked = new URLSearchParams(location.search)
+    const file = r.path || asked.get('file')
+    if (file) p.set('file', file)
+    if (file && linkLine(asked)) p.set('line', asked.get('line'))
     history.replaceState(null, '', '?' + p)
     return route(true)
 }
 
-async function openTarget(target, file) {
+async function openTarget(target, file, line = null) {
     // a folder left behind keeps its edits in this tab: what was typed last goes to its disk now
     if (isLocal(state.cs)) saveFolder()
     const id = ++state.loadId
@@ -1257,7 +1275,10 @@ async function openTarget(target, file) {
     if (isProject(cs)) {
         state.viewed = new Set()
         renderViewed()
-        if (file) return openPath(file)
+        if (file) {
+            await openPath(file)
+            return line && revealLinkLine(file, line)
+        }
         // as GitHub shows a repository: its README
         const readme = state.order.findIndex((f) => /^readme(\.|$)/i.test(f.path))
         return readme >= 0 ? openFileAt(readme, false) : showNoFile()
@@ -1274,7 +1295,9 @@ async function openTarget(target, file) {
     }
     const start = file ? state.order.findIndex((f) => f.path === file) : 0
     if (start < 0) addNote(`${file} is not among the changed files: the first one shows instead.`)
-    await openFileAt(start >= 0 ? start : 0, false)
+    // at a link's line, not at the first difference
+    await openFileAt(start >= 0 ? start : 0, false, start >= 0 && !!line)
+    if (start >= 0 && line) revealLinkLine(file, line)
 }
 
 /**

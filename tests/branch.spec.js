@@ -121,6 +121,22 @@ test('a GitHub tree or blob path opens the branch it names, the longest that mat
     await expect(page.locator('#land-error')).toContainText('repalash/threepipe has no branch that v0.6.0/src starts with')
 })
 
+test('a link\'s line (line=, as the MCP server writes it): a blob link\'s file opens with the caret there, a repository link keeps its file', async ({page}) => {
+    const long = Array.from({length: 120}, (_, i) => `export const v${i + 1} = ${i + 1}`).join('\n') + '\n'
+    const b = fakeBranch(page.github, {branches: ['dev', BRANCH], text: {'src/index.ts': long}})
+    const caret = () => page.evaluate(() => window.monaco?.editor.getEditors().find((e) => e.getContainerDomNode().closest('#view-file'))?.getPosition()?.lineNumber)
+    await page.goto(`./?blob=repalash/threepipe/${BRANCH}/src/index.ts&line=80`)
+    await shown(page)
+    await expect(page.locator('#view-file .view-lines')).toContainText('export const v80 = 80')
+    await expect.poll(caret).toBe(80)
+    // a repository opens its default branch, at the file the link names
+    b.name = 'dev'
+    await page.goto('./?repo=repalash/threepipe&file=src/index.ts&line=7')
+    await shown(page)
+    await expect(page).toHaveURL(/branch=repalash%2Fthreepipe%2Fdev&file=src%2Findex\.ts&line=7/)
+    await expect.poll(caret).toBe(7)
+})
+
 test('while GitHub is asked which branch a link names, the splash says so, and the branch opens once it answers', async ({page, context}) => {
     fakeBranch(page.github, {branches: [BRANCH]})
     let release

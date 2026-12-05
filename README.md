@@ -85,6 +85,7 @@ place:
 | --- | --- |
 | `?pr=owner/repo/123` | a pull request |
 | `?pr=owner/repo/123&file=src/a.ts` | a pull request, at a file |
+| `?pr=owner/repo/123&file=src/a.ts&line=42` | a pull request, at a line of a file (of its new version; of a branch's or a repository's file too) |
 | `?pr=owner/repo/123&commit=<sha>` | one commit of a pull request (`<sha1>..<sha2>` for a range) |
 | `?pr=owner/repo/123&tabs=log,timeline&tab=timeline` | a pull request with the Log and Timeline tabs open, the Timeline in front |
 | `?compare=owner/repo/main...feature` | a compare from where `feature` branched off `main`; with `..`, the two tips directly |

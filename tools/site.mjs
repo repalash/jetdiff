@@ -32,6 +32,7 @@ export const SHELL_FILES = [
     './icons/icon.svg', './icons/icon-small.svg', './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png',
 ]
 
+    './js/targets.js',
 // The ES modules the app imports by name (the import map), with all they import in turn
 const MODULES = ['shiki/core', 'shiki/engine/javascript', 'shiki/langs', 'markdown-it', 'dompurify', 'fflate']
 // Imported by a path under the package (an import map prefix): what is copied, and what the page loads on start
