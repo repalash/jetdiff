@@ -7,3 +7,4 @@ __pycache__/
 dist/
 .wrangler/
 .claude/worktrees/
+.dev.vars
