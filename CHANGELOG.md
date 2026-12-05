@@ -3,6 +3,12 @@
 What changed in each version of jetdiff deployed to [jetdiff.com](https://jetdiff.com). The version is
 `package.json`'s; a new feature raises the minor number, a fix the patch number (0.x while jetdiff is young).
 
+## 0.8.1 — 2026-12-05
+
+- The Commit panel shows your changes: a file opened from its list shows the pull request's head against your version
+  (what you changed, as IntelliJ's commit diff shows it), not the whole pull request's diff, and the list counts the
+  lines of your edit, not the pull request's. The file list shows the pull request's diff again.
+
 ## 0.8.0 — 2026-12-05
 
 - No more Edit button to press first: a pull request's files can be edited as they show, as a folder's are. A branch's

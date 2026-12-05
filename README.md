@@ -283,7 +283,9 @@ with Open Folder… (or Compare Folders…). Opening a folder needs no network, 
 
 The right side (the pull request's head) is editable as it shows: type, or take a change back with its arrow (the
 pencil over the diff turns editing off, for the files read-only). A Markdown file shows its preview as set (Code to
-edit it); a file made with New File opens as code. Commit and Push commits the edits
+edit it); a file made with New File opens as code. The Commit panel lists your edited files, each with the lines your
+edit adds and removes; one opened from it shows your changes, the head against your version, as IntelliJ's commit diff
+does (the file list shows the pull request's diff again). Commit and Push commits the edits
 to the pull request's branch, with Amend and Undo. Amend keeps the amended commit's author and date, as `git commit
 --amend` does; its committer is the one set in Commit Options, else the author set there, else the token's account.
 Edits are kept on the device until committed, per repository and branch: a pull request's edits are its head

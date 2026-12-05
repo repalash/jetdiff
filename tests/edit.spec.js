@@ -1,4 +1,4 @@
-import {test, expect, ready, recorded, PR, HEAD} from './fixture.js'
+import {test, expect, ready, recorded, fakePr, sideText, PR, HEAD} from './fixture.js'
 
 test.use({token: true})
 
@@ -59,4 +59,31 @@ test('edits a file, commits it to the pull request branch, and undoes the commit
     const modes = await page.evaluate(() => window.apiCache)
     expect(modes.length).toBeGreaterThan(10)
     expect(modes.filter((m) => m !== 'no-cache')).toEqual([])
+})
+
+test('a file opened from the commit panel shows your changes: the head against your version, counted so; the file list shows the pull request\'s diff again', async ({page}) => {
+    const BASE = 'one\ntwo\nthree\n', HEADTEXT = 'one\nTWO\nthree\nfour\n'
+    const {url} = fakePr(page.github, 961, [{filename: 'a.txt', old: BASE, new: HEADTEXT, additions: 2, deletions: 1}])
+    await page.goto(url)
+    await ready(page)
+    await page.locator('.sbs-right .view-line', {hasText: 'three'}).click()
+    await page.keyboard.press('End')
+    await page.keyboard.type(' edited')
+    await expect(page.locator('#tree .tr-file[data-file="a.txt"]')).toHaveClass(/edited/)
+    await page.locator('#btn-commit').click()
+    const item = page.locator('#cmt-tree .tr-file[data-file="a.txt"]')
+    // your edit's lines, not the pull request's +2 −1
+    await expect(item).toHaveAttribute('title', /\(\+1 −1\)/)
+    await item.click()
+    await expect(page.locator('#tab-label')).toHaveText('Your Changes: a.txt')
+    await expect(page.locator('.sbs-head-left')).toContainText('Head of the pull request')
+    await expect(page.locator('.sbs-head-right')).toContainText('Your version')
+    expect(await sideText(page, 'L')).toBe(HEADTEXT)
+    expect(await sideText(page, 'R')).toBe('one\nTWO\nthree edited\nfour\n')
+    await expect(page.locator('#diff-count')).toHaveText('1 difference')
+    // the Project and changes panel: the pull request's diff, base against your version
+    await page.locator('#strip-changes').click()
+    await expect(page.locator('#tab-label')).toHaveText('Diff for Pull Request #961')
+    await expect.poll(() => sideText(page, 'L')).toBe(BASE)
+    expect(await sideText(page, 'R')).toBe('one\nTWO\nthree edited\nfour\n')
 })

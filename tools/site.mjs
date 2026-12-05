@@ -33,7 +33,7 @@ export const SHELL_FILES = [
     './js/log.js', './js/palette.js', './js/markdown.js', './js/tooltip.js', './js/steps.js', './js/offline.js', './js/util.js',
     './js/update.js', './js/redirect.js', './js/support.js', './js/keymap.js', './js/goto.js', './js/declarations.js', './js/typescript.js',
     './js/folder.js', './js/apply.js', './js/ide-themes.js', './js/folding.js', './js/version.js', './js/theme-boot.js',
-    './js/targets.js',
+    './js/targets.js', './js/patch.js',
     './icons/icon.svg', './icons/icon-small.svg', './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png',
 ]
 

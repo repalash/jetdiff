@@ -27,6 +27,7 @@ import {addRoot, dropRoot, registerHover, TS_LANGUAGES, tsDefinitions} from './t
 import {canWriteFolders, compareFolders, droppedItems, pickFolder} from './folder.js'
 import {changeEdit, DiffArrows, other, pushEdits, selectedChanges} from './apply.js'
 import {baseName, esc, firstLine, githubUrl, plural, shortSha as short} from './util.js'
+import {countLines} from './patch.js'
 
 const $ = (s, el = document) => el.querySelector(s)
 const cap = (s) => s[0].toUpperCase() + s.slice(1)
@@ -1010,6 +1011,9 @@ const state = {
     mdHeld: false, // the open file is Markdown too long to preview, shown as code
     mdShown: new Set(), // the long Markdown files Preview was asked to show anyway
     codeFor: null, // the file just made here (New File), which opens as code to type in, whatever Preview says
+    vsHead: false, // files opened from the commit panel: an edited file of a pull request shows your changes (openFileAt)
+    shownVsHead: false, // the file shown is shown so
+    headTexts: new Map(), // path -> the text at the head of files opened, for the commit panel's counts of your edits
 }
 
 const currentFile = () => state.order[state.index]
@@ -1198,6 +1202,7 @@ async function openTarget(target, file, line = null) {
     state.ready = false
     state.notes = []
     state.mdShown = new Set()
+    state.headTexts = new Map()
     state.offlineCopy = false
     state.packAnswered = false
     renderOffline()
@@ -1578,7 +1583,7 @@ function buildShell() {
 
     state.tree = new FileTree($('#tree'), {
         // on a phone the drawer covers the diff, so a click brings the diff to the front
-        onSelect: (path) => { selectFile(path); if (mobileQuery.matches) { setTab('changes'); closeDrawer() } },
+        onSelect: (path) => { state.vsHead = false; selectFile(path); if (mobileQuery.matches) { setTab('changes'); closeDrawer() } },
         onOpen: () => setTab('changes'),
         onToggleViewed: (path) => { const f = state.order.find((x) => x.path === path); if (f) toggleViewed(f, !state.viewed.has(path)) },
         onOpenDir: (path) => loadFolder(path),
@@ -1607,7 +1612,7 @@ function buildShell() {
     state.cmtTree = new FileTree($('#cmt-tree'), {
         checks: true,
         rootLabel: 'Changes',
-        onSelect: (path) => { selectFile(state.cmtPaths?.get(path) ?? path); setTab('changes'); if (mobileQuery.matches) closeDrawer() },
+        onSelect: (path) => { state.vsHead = true; selectFile(state.cmtPaths?.get(path) ?? path); setTab('changes'); if (mobileQuery.matches) closeDrawer() },
         onToggleViewed: (path) => { state.cmtExcluded.has(path) ? state.cmtExcluded.delete(path) : state.cmtExcluded.add(path); renderCommitPanel() },
     })
     $('#cmt-expand').onclick = () => state.cmtTree.collapseAll(false)
@@ -1729,6 +1734,10 @@ const commitWindow = () => state.sidePanel === 'commit' || state.sidePanel === '
 
 function setSidePanel(which) {
     state.sidePanel = which
+    if (which !== 'commit' && state.vsHead) {
+        state.vsHead = false
+        if (state.shownVsHead) reopenFile(true)
+    }
     const prs = which === 'prs', cmt = which === 'commit', shelf = which === 'shelf', other = prs || cmt || shelf
     if (cmt || shelf) state.commitTab = which
     document.body.classList.remove('side-hidden')
@@ -2478,11 +2487,16 @@ async function openFileAt(i, push = true, keepScroll = false, land = 0) {
     }
     const {cs} = state
     const br = cs.branch, project = isProject(cs)
-    $('#tab-label').textContent = state.target.type === 'pr' ? `Diff for Pull Request #${state.target.number}` : project ? baseName(f.path) : `Changes: ${baseName(f.path)}`
+    // opened from the commit panel, an edited file of a pull request shows your changes: its head against your version, as
+    // IntelliJ's commit diff shows the local changes against HEAD (a branch's or a folder's edits show so anyway)
+    const vsHead = state.vsHead && !project && !isLocal(cs) && state.edits.has(f.path)
+    state.shownVsHead = vsHead
+    const sf = vsHead ? {...f, status: f.created ? 'added' : 'modified', prevPath: undefined, additions: undefined, deletions: undefined} : f
+    $('#tab-label').textContent = vsHead ? `Your Changes: ${baseName(f.path)}` : state.target.type === 'pr' ? `Diff for Pull Request #${state.target.number}` : project ? baseName(f.path) : `Changes: ${baseName(f.path)}`
     $('#tab-label').title = f.path
     $('#file-pos').textContent = `${i + 1}/${state.order.length} files`
     $('#st-lang').innerHTML = `${fileIcon(f.path)}<span>${esc(languageName(languageForPath(f.path)))}</span>`
-    $('#st-stat').innerHTML = project || isLocal(cs) ? '' : `<span class="add">+${esc(f.additions ?? '?')}</span> <span class="del">−${esc(f.deletions ?? '?')}</span>`
+    $('#st-stat').innerHTML = project || isLocal(cs) || vsHead ? '' : `<span class="add">+${esc(f.additions ?? '?')}</span> <span class="del">−${esc(f.deletions ?? '?')}</span>`
 
     renderViewed()
     state.editableFile = false
@@ -2495,11 +2509,11 @@ async function openFileAt(i, push = true, keepScroll = false, land = 0) {
     updateToolbar()
     setLoading(true)
 
-    const origPath = f.prevPath || f.path
+    const origPath = sf.prevPath || f.path
     const {signal, joined} = fileLoad()
     // a file made here is at no commit yet
     const loads = [
-        f.status === 'added' ? {text: ''} : contentOf(cs.baseSha, origPath, signal),
+        sf.status === 'added' ? {text: ''} : contentOf(vsHead ? cs.headSha : cs.baseSha, origPath, signal),
         f.status === 'removed' || f.created ? {text: ''} : contentOf(cs.headSha, f.path, signal),
     ]
     joined()
@@ -2515,13 +2529,18 @@ async function openFileAt(i, push = true, keepScroll = false, land = 0) {
     }
     if (id !== state.fileLoadId) return
 
-    const added = f.status === 'added'
+    const added = sf.status === 'added'
     state.fileText = orig.binary || mod.binary ? null : {path: f.path, old: orig.text, new: mod.text}
     const editable = canEdit(f) && !mod.readOnly
     // two folders compared: the left side is edited too, as in the IDE, where it is a file
     const leftEditable = isCompare(cs) && canEditPr() && !added && !orig.readOnly && !isImagePath(f.path)
     const roTag = readOnlyTag(f, mod)
-    const labels = isLocal(cs) ? localLabels(f, editable, roTag, {editable: leftEditable, roTag: orig.readOnly && !added ? readOnlyTag({...f, status: ''}, orig) : ''}) : {
+    const labels = isLocal(cs) ? localLabels(f, editable, roTag, {editable: leftEditable, roTag: orig.readOnly && !added ? readOnlyTag({...f, status: ''}, orig) : ''}) : vsHead ? {
+        left: `${icons.lock}<span class="sha">${added ? '∅' : short(cs.headSha)}</span><span class="path">${esc(f.path)}</span>`
+            + `<span class="dim">${added ? 'Not committed yet' : 'Head of the pull request'}</span>`,
+        right: (editable ? '' : icons.lock) + '<span class="dim">Your version</span>' + (added ? '<span class="tag tag-add">new file</span>' : '')
+            + roTag + `<span class="head-tags">${headTagsHtml(f)}</span>`,
+    } : {
         left: `${icons.lock}<span class="sha">${added ? '∅' : short(cs.baseSha) || '∅'}</span><span class="path">${esc(origPath)}</span>`
             + (br && !added ? `<span class="dim">${esc(br.name)}</span>` : ''),
         right: br ? (editable ? '' : icons.lock) + '<span class="dim">Your version</span>' + (added ? '<span class="tag tag-add">new file</span>' : '')
@@ -2561,6 +2580,7 @@ async function openFileAt(i, push = true, keepScroll = false, land = 0) {
     // edits are compared with the model's own text: Monaco keeps a BOM aside and evens out mixed line endings; a new
     // file stays one, empty too
     state.pristine = f.created ? null : modelText(modified)
+    if (state.pristine !== null && !isLocal(cs)) state.headTexts.set(f.path, state.pristine)
     if (edited) modified.setValue(state.edits.get(f.path))
     state.editableLeft = leftEditable
     if (leftEditable) {
@@ -2575,7 +2595,7 @@ async function openFileAt(i, push = true, keepScroll = false, land = 0) {
         addRoot(modified.uri, tsSource(cs.headSha))
         registerHover(monaco, lang)
     }
-    if (state.editableFile) modified.onDidChangeContent(() => onEdited(f, 'R', original, modified, id))
+    if (state.editableFile) modified.onDidChangeContent(() => onEdited(sf, 'R', original, modified, id))
     // a long Markdown file opens as code: Preview shows it (and keeps it shown until the next change set)
     state.mdHeld = mdPreviewOn(f) && !state.mdShown.has(f.path) && Math.max(original.getLineCount(), modified.getLineCount()) > MD_PREVIEW_LINES
     if (state.mdHeld) labels.right += `<span class="tag tag-note md-long" title="Its preview takes long to show: Preview shows it">too long to preview</span>`
@@ -2584,7 +2604,7 @@ async function openFileAt(i, push = true, keepScroll = false, land = 0) {
     // draw them again once it has tokenized the original, but misses it: issues/open/unified-deleted-lines-colors.md),
     // so a small original with deletions is tokenized up front. Monaco tokenizes the rest as it is shown: a big file's
     // deleted lines show without colors, as tokenizing 19,000 lines up front froze a phone for 40 s.
-    if (!preview && !sbsFor(f) && uniInline() && f.deletions !== 0 && original.getLineCount() <= TOKENIZE_UP_FRONT)
+    if (!preview && !sbsFor(sf) && uniInline() && sf.deletions !== 0 && original.getLineCount() <= TOKENIZE_UP_FRONT)
         original.tokenization.forceTokenization(original.getLineCount())
     $('#seg-md').hidden = !isMarkdown(f.path)
     $('#btn-md-preview').classList.toggle('on', preview)
@@ -2592,12 +2612,12 @@ async function openFileAt(i, push = true, keepScroll = false, land = 0) {
     const stale = () => id !== state.fileLoadId
     try {
         if (preview) {
-            const changes = await fileChanges(f, original, modified, stale)
+            const changes = await fileChanges(sf, original, modified, stale)
             if (id !== state.fileLoadId) return
             if (state.unified) setDiffModels(state.unified, null)
-            if (!await showMarkdownPreview(f, original.getValue(), modified.getValue(), changes, labels, id, keepScroll, land)) return
-        } else if (sbsFor(f)) {
-            const changes = await fileChanges(f, original, modified, stale)
+            if (!await showMarkdownPreview(sf, original.getValue(), modified.getValue(), changes, labels, id, keepScroll, land)) return
+        } else if (sbsFor(sf)) {
+            const changes = await fileChanges(sf, original, modified, stale)
             if (id !== state.fileLoadId) return
             showView('sbs')
             if (state.unified) setDiffModels(state.unified, null)
@@ -4258,8 +4278,10 @@ function renderCommitPanel(tree = true) {
     // a folder's, or the two of a compare (each under its folder: the key)
     const files = local ? localEdits().map((e) => ({path: e.key, status: e.added ? 'added' : 'modified', additions: 0, deletions: 0, open: e.path}))
         : [...state.edits.keys()].map((path) => {
-            const f = state.cs?.files.find((x) => x.path === path)
-            return {path, status: state.added.has(path) ? 'added' : 'modified', additions: f?.additions ?? 0, deletions: f?.deletions ?? 0}
+            // your edit's lines, against the head (a file not opened here yet has no count)
+            const head = state.added.has(path) ? '' : state.headTexts.get(path)
+            const c = head == null ? null : countLines(head, state.edits.get(path))
+            return {path, status: state.added.has(path) ? 'added' : 'modified', additions: c?.additions, deletions: c?.deletions}
         })
     state.cmtPaths = new Map(files.map((f) => [f.path, f.open ?? f.path]))
     const included = files.filter((f) => !state.cmtExcluded.has(f.path))
@@ -4279,8 +4301,8 @@ function renderCommitPanel(tree = true) {
                         ? `it is saved to <b>${esc(folder.name)}</b> as you type.` : 'it is kept in this tab, and Download saves it.'}`
                     : two ? `No changes. Edit either side of a file, or apply a difference with its arrow: ${two.left.writable
                         ? `each side is saved to its own folder, <b>${esc(two.left.name)}</b> or <b>${esc(two.right.name)}</b>, as you type.` : 'the edits are kept in this tab, and Download saves them.'}`
-                    : isBranch(state.cs) ? `No changes. Edit a file with the pencil (${icons.pencil}) over it, or make one with New File (${icons.newFile}) in the Project tree, and commit here to <b>${esc(state.editWhere.branch)}</b>.`
-                    : `No changes. Turn on editing with the pencil (${icons.pencil}) over the diff, edit the right side, and commit here to <b>${esc(state.editWhere.branch)}</b>.`}</div>`
+                    : isBranch(state.cs) ? `No changes. Edit a file of the Project tree, or make one with New File (${icons.newFile}), and commit here to <b>${esc(state.editWhere.branch)}</b>.`
+                    : `No changes. Edit the right side of a file's diff, and commit here to <b>${esc(state.editWhere.branch)}</b>.`}</div>`
         }
     }
     $('#cmt').classList.toggle('local', local)
