@@ -144,6 +144,12 @@ test('inline on a phone, a card: what the link opened and its files; Show the di
     await app.locator('.mv-tree .tr-file[data-file="plugins/cloud/CHANGELOG.md"]').click()
     await expect(app.locator('.mv-side')).not.toBeInViewport()
     await expect(app.locator('.mv-pos')).toHaveText('3/5')
+    // back in the conversation, the card; another of its files opens that one
+    await app.locator('#full').click()
+    await expect(app.locator('#mv')).toHaveAttribute('data-layout', 'card')
+    await app.locator('.mv-card-file[data-file="plugins/cloud/src/auth/CloudAuth.ts"]').click()
+    await expect(app.locator('#mv')).toHaveAttribute('data-layout', 'full')
+    await expect(app.locator('.mv-pos')).toHaveText('1/5')
 })
 
 test('a phone chat without full screen shows the viewer in the card\'s place @phone', async ({page}) => {

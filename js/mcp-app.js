@@ -310,7 +310,10 @@ class Viewer {
         this.$('.mv-card').hidden = !card
         this.$('.mv-ide').hidden = card
         if (!card) this._drawer(false)
-        if (!card && this.cs && !this.ideShown) this._showIde().catch((e) => this._fileError(null, e))
+        if (card || !this.cs) return
+        if (!this.ideShown) this._showIde().catch((e) => this._fileError(null, e))
+        // back from the card, where another file was tapped
+        else if (this.askedFile && this.order[this.index]?.path !== this.askedFile) this.openFile(this.order.findIndex((f) => f.path === this.askedFile))
     }
 
     _drawer(open) {
