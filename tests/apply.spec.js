@@ -15,9 +15,15 @@ test('in a pull request in edit mode, an arrow reverts a change, Undo brings it 
     const {url} = fakePr(page.github, 931, [{filename: 'src/a.ts', old: OLD, new: NEW}])
     await page.goto(url)
     await ready(page)
-    // read-only: no arrow
-    expect(await page.evaluate(() => getComputedStyle(document.querySelector('#view-sbs .sbs-divider')).cursor)).not.toBe('pointer')
+    // editable as it shows; the pencil turns editing off (no arrow), and on again
+    const arrows = () => page.evaluate(() => document.querySelector('#view-sbs').classList.contains('editing') || document.querySelector('#viewer').classList.contains('editing'))
+    await expect(page.locator('#btn-edit')).toHaveClass(/\bon\b/)
     await page.locator('#btn-edit').click()
+    await expect(page.locator('#btn-edit')).not.toHaveClass(/\bon\b/)
+    expect(await arrows()).toBe(false)
+    await page.locator('#btn-edit').click()
+    await expect(page.locator('#btn-edit')).toHaveClass(/\bon\b/)
+    expect(await arrows()).toBe(true)
     await expect(page.locator('#diff-count')).toHaveText('2 differences')
 
     // the added line, reverted
@@ -64,8 +70,6 @@ test('the unified view has IntelliJ\'s Revert buttons in its gutter, with no App
     await ready(page)
     await page.locator('#btn-unified').click()
     await expect(page.locator('#view-unified')).toHaveClass(/active/)
-    await expect(page.locator('#uni-ed .jd-apply')).toHaveCount(0)
-    await page.locator('#btn-edit').click()
     await expect(page.locator('#uni-ed .jd-apply')).toHaveCount(2)
     await expect(page.locator('#uni-ed .jd-apply-revert')).toHaveCount(2)
     const text = () => page.evaluate(() => window.monaco.editor.getEditors().find((e) => e.getContainerDomNode().closest('#uni-ed .editor.modified')).getModel().getValue())
@@ -84,19 +88,22 @@ test('a branch file in edit mode: an arrow reverts a change, and selected lines 
     fakeBranch(page.github, {text: {'src/index.ts': 'export const version = 1\n'}})
     await page.goto(`./?branch=repalash/threepipe/${PR_BRANCH}&file=src/index.ts`)
     await expect(page.locator('#view-file')).toHaveClass(/active/, {timeout: 30000})
-    await page.locator('#btn-edit').click()
-    await expect(page.locator('#view-sbs')).toHaveClass(/active/)
-    await page.locator('.sbs-right .view-line').first().click()
+    // edited on its own, then shown against the head, the keys typed meanwhile following
+    await page.locator('#view-file .view-line').first().click()
     await page.keyboard.press('End')
     await page.keyboard.press('Enter')
     await page.keyboard.type('export const a = 1\nexport const b = 2')
+    await expect(page.locator('#view-sbs')).toHaveClass(/active/)
     await expect(page.locator('#diff-count')).toHaveText('1 difference')
+    // the switch done: the caret went on into the diff's new side
+    await expect.poll(() => page.evaluate(() => !!document.activeElement?.closest('.sbs-right'))).toBe(true)
     // the second line typed alone
     await page.locator('.sbs-right .view-line', {hasText: 'const b'}).click()
     await page.keyboard.press('Home')
     await page.keyboard.press('Shift+End')
     await page.keyboard.press('Control+Alt+r')
-    expect(await sideText(page, 'R')).toBe('export const version = 1\nexport const a = 1\n')
+    // an apply waits for the changes of the keys typed to be computed
+    await expect.poll(() => sideText(page, 'R')).toBe('export const version = 1\nexport const a = 1\n')
     // the rest, with the arrow
     await clickArrow(page, 'R', 1)
     expect(await sideText(page, 'R')).toBe('export const version = 1\n')

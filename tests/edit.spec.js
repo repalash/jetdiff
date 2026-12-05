@@ -30,7 +30,6 @@ test('edits a file, commits it to the pull request branch, and undoes the commit
     })
     await page.goto(`./?pr=${PR}&file=${FILE}`)
     await ready(page)
-    await page.locator('#btn-edit').click()
     await page.locator('.sbs-right .view-line').nth(3).click()
     await page.keyboard.press('End')
     await page.keyboard.type(' // edited')

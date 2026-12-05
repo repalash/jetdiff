@@ -407,9 +407,10 @@ export class SideBySideViewer {
                 const o = [ch.originalStartLineNumber, ch.originalStartColumn, ch.originalEndLineNumber, ch.originalEndColumn]
                 const r = [ch.modifiedStartLineNumber, ch.modifiedStartColumn, ch.modifiedEndLineNumber, ch.modifiedEndColumn]
                 const oEmpty = isEmpty(...o), rEmpty = isEmpty(...r)
-                const inlineClassName = `dw-${oEmpty ? 'ins' : rEmpty ? 'del' : 'mod'}`
-                if (!oEmpty) L.push({range: new m.Range(...o), options: {inlineClassName}})
-                if (!rEmpty) R.push({range: new m.Range(...r), options: {inlineClassName}})
+                // drawn under the text, as the line's band is, so the selection goes over both (style.css)
+                const className = `dw-${oEmpty ? 'ins' : rEmpty ? 'del' : 'mod'}`
+                if (!oEmpty) L.push({range: new m.Range(...o), options: {className}})
+                if (!rEmpty) R.push({range: new m.Range(...r), options: {className}})
             }
         }
         this.decoL.set(L)

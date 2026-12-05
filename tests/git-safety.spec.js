@@ -38,7 +38,6 @@ const blob = (path) => recorded(`${R}/pulls/193/files?per_page=100&page=1`).find
 const posts = (github) => github.writes.filter((w) => w.method === 'POST' && w.path !== '/graphql')
 
 async function edit(page, text = ' // edited') {
-    await page.locator('#btn-edit').click()
     await page.locator('.sbs-right .view-line').nth(3).click()
     await page.keyboard.press('End')
     await page.keyboard.type(text)

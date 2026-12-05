@@ -55,6 +55,26 @@ test('an added or a deleted file is one editor of its own lines, at full width, 
     await check('new.txt', 'R')
 })
 
+test('⌘S is never the browser\'s Save Page; the selection shows over a change\'s color, under the text', async ({page}) => {
+    const {url} = fakePr(page.github, 942, [{filename: 'a.js', old: 'keep()\n', new: 'keep()\nadded()\n', additions: 1, deletions: 0}])
+    await page.goto(url)
+    await ready(page)
+    const save = (target) => page.evaluate((t) => {
+        const e = new KeyboardEvent('keydown', {key: 's', ctrlKey: true, metaKey: true, bubbles: true, cancelable: true})
+        document.querySelector(t).dispatchEvent(e)
+        return e.defaultPrevented
+    }, target)
+    expect(await save('body')).toBe(true)
+    await page.locator('.sbs-right .view-line', {hasText: 'added()'}).click()
+    expect(await save('.sbs-right textarea')).toBe(true)
+    // the added line selected: Monaco's selection box above the line's band, the overlay a layer of its own below the text
+    await page.keyboard.press('Home')
+    await page.keyboard.press('Shift+End')
+    const sel = page.locator('.sbs-right .view-overlays .selected-text').first()
+    await expect(sel).toBeVisible()
+    expect(await sel.evaluate((el) => [getComputedStyle(el).zIndex, getComputedStyle(el.closest('.view-overlays')).isolation])).toEqual(['1', 'isolate'])
+})
+
 test('shows a changed Markdown file as a rich diff, and as code', async ({page}) => {
     await page.goto(`./?pr=${PR}&file=website/package/plugin-cloud.md`)
     await ready(page)

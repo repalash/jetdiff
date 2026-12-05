@@ -51,7 +51,6 @@ test.describe('with a token', () => {
         await page.goto(pr.url)
         await ready(page)
         await expect(tags(page)).toHaveCount(0)
-        await page.locator('#btn-edit').click()
         await page.locator('.sbs-right .view-line').nth(0).click()
         await page.keyboard.press('End')
         await page.keyboard.type(' edited')

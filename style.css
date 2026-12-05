@@ -257,11 +257,14 @@ button.tag-note:hover { color: var(--fg-strong); }
 
 /* a modified block on the old side: its own color in a theme that paints it as removed lines (diffFill in editor.js) */
 .sbs-left, .mdp-old { --d-mod: var(--d-mod-old); --d-mod-w: var(--d-mod-w-old); }
+/* the selection over the changes' colors, as IntelliJ layers it: Monaco draws both in the same overlay, the decorations
+   last; the overlay is a layer of its own, so the selection stays under the text */
+.monaco-editor .view-overlays { isolation: isolate; }
+.monaco-editor .view-overlays .selected-text { z-index: 1; }
 .monaco-editor .dl-mod { background: var(--d-mod); }
 .monaco-editor .dl-ins { background: var(--d-ins); }
 .monaco-editor .dl-del { background: var(--d-del); }
 /* word highlights fill the whole line height, as in the IDE (vertical padding on an inline box paints without moving text) */
-.monaco-editor .dw-mod, .monaco-editor .dw-ins, .monaco-editor .dw-del { padding: calc((var(--jd-lh, 20px) - 1.32em) / 2) 0; }
 .monaco-editor .dw-mod { background: var(--d-mod-w); }
 .monaco-editor .dw-ins { background: var(--d-ins-w); }
 .monaco-editor .dw-del { background: var(--d-del-w); }

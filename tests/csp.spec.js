@@ -72,7 +72,6 @@ test('the pages are served with the policy, and the app runs under it with no vi
     await ready(page)
 
     // edits
-    await page.locator('#btn-edit').click()
     await page.locator('.sbs-right .view-line').nth(3).click()
     await page.keyboard.type(' // edited')
     await expect(page.locator('#btn-commit')).toBeVisible()

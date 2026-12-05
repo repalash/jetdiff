@@ -3,6 +3,16 @@
 What changed in each version of jetdiff deployed to [jetdiff.com](https://jetdiff.com). The version is
 `package.json`'s; a new feature raises the minor number, a fix the patch number (0.x while jetdiff is young).
 
+## 0.8.0 — 2026-12-05
+
+- No more Edit button to press first: a pull request's files can be edited as they show, as a folder's are. A branch's
+  file is edited where it shows, then shows against the branch's head with what you typed. The pencil now turns editing
+  off, for files read-only. A Markdown file shows its preview as set (Code to edit it); a new file opens as code.
+- ⌘S (Ctrl+S) no longer opens the browser's Save Page dialog: your edits are kept as you type (a folder's are saved).
+- Text selected on a changed line shows: the selection is drawn over the green, blue or red of a change, as in
+  IntelliJ, and over the words highlighted in it.
+- jetdiff in Claude: ⌘S does not open the Save Page dialog there either.
+
 ## 0.7.0 — 2026-12-05
 
 - jetdiff in Claude can open private repositories, once you sign in with GitHub on the connector: add

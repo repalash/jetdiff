@@ -140,7 +140,6 @@ test.describe('editing', () => {
 
     test('the folds follow the edits, one expanded staying so; the arrows and the connectors line up with the lines past a fold', async ({page}) => {
         await open(page)
-        await page.locator('#btn-edit').click()
         await expect(zones(page, 'right')).toHaveCount(3)
         // a fold's zone right below the line `text` of a side
         const below = async (side, i, text) => expect((await zones(page, side).nth(i).boundingBox()).y).toBe(await lineY(page, side, text) + 20)

@@ -124,8 +124,9 @@ middle of the view once you scroll. Past a file's last difference, a tip at the 
 next file*: pressing again, with nothing else in between, opens the next file at its first difference (Shift+F7, the
 previous file at its last); on the last file it says *No more differences*. ⌃⇧→ and ⌃⇧← move between files on a Mac
 (Alt+Shift+→ and Alt+Shift+←, or Alt+→ and Alt+←, elsewhere, as in IntelliJ), V marks a file viewed, double Shift opens
-Search Everywhere (⌘/Ctrl+Shift+A its actions, ⌘/Ctrl+P its files), ⌘/Ctrl with + − 0 sizes the editor font, and in a
-local folder ⌘S/Ctrl+S is Save All.
+Search Everywhere (⌘/Ctrl+Shift+A its actions, ⌘/Ctrl+P its files), ⌘/Ctrl with + − 0 sizes the editor font, and
+⌘S/Ctrl+S is Save All: in a local folder it saves the edits now; elsewhere the edits are kept as you type, and the keys
+never open the browser's Save Page.
 
 **Collapse Unchanged Fragments** (the button over the diff, also in the diff's gear menu and Search Everywhere) folds the
 unchanged lines between changes, as IntelliJ's diff does: 4 lines stay around each change, and each fold shows as one
@@ -134,7 +135,7 @@ Monaco's own bars of hidden lines instead). A click on a fold shows 4 more lines
 more, a third all of it; the caret moved into a fold (Go to Line, Find, Go to Declaration) opens it. Editing, the folds
 move with their lines, those opened staying open, and the lines around the caret are not folded away.
 
-Where a side of a diff can be edited (a pull request's or a branch's file in edit mode, a folder's file against its first
+Where a side of a diff can be edited (a pull request's or a branch's file, a folder's file against its first
 read, either side of two folders compared), each change has an arrow into that side, as in IntelliJ: » beside the left
 line numbers, « beside the right ones, on the line the change starts at on the side it comes from. It replaces that
 side's lines of the change with the other side's (*Revert* where the left side is the file before your edits, else
@@ -208,8 +209,8 @@ commit options; not the settings) and, separately, the edits not pushed yet.
 
 A branch opens with all its files in the Project tree (GitHub's tree of the branch, read at once; when GitHub lists it
 only in part, a note says so and each folder is read as it opens). Its folders start closed; its README shows first. A
-file shows on its own, read-only; the pencil (Edit File) shows it against the branch's head, the right side editable,
-and an edited file shows that way, side by side or unified as set. **New File…** (the tree's toolbar, its context menu,
+file shows on its own and is edited there, as in the editor; once edited, it shows against the branch's head, the keys
+typed meanwhile going on there, side by side or unified as set. **New File…** (the tree's toolbar, its context menu,
 or Search Everywhere) asks for a path under the folder selected (folders in it are made too) and opens the empty file to
 edit; it commits as an added file. Commit and Push commits to the branch, as for a pull request, and the branch shows
 at its new head. Opening a branch needs the network: offline, it opens only if it was opened on this device before.
@@ -280,7 +281,9 @@ with Open Folder… (or Compare Folders…). Opening a folder needs no network, 
 
 ### Edits
 
-The pencil over the diff makes the right side (the pull request's head) editable; Commit and Push commits the edits
+The right side (the pull request's head) is editable as it shows: type, or take a change back with its arrow (the
+pencil over the diff turns editing off, for the files read-only). A Markdown file shows its preview as set (Code to
+edit it); a file made with New File opens as code. Commit and Push commits the edits
 to the pull request's branch, with Amend and Undo. Amend keeps the amended commit's author and date, as `git commit
 --amend` does; its committer is the one set in Commit Options, else the author set there, else the token's account.
 Edits are kept on the device until committed, per repository and branch: a pull request's edits are its head

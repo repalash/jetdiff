@@ -1078,6 +1078,8 @@ class Viewer {
     }
 
     _key(e) {
+        // Save: the edits are kept as typed, and the agent applies them; not the browser's Save Page
+        if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 's') return e.preventDefault()
         if (this.layout === 'card' || !this.cs) return
         if (e.key === 'F7') {
             e.preventDefault()

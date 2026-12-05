@@ -99,7 +99,6 @@ test.describe('while editing', () => {
         const pr = fakePr(page.github, ++number, [{filename: 'c.ts', old, new: old.split('\n').filter((l, i) => i < 59 || i > 61).join('\n')}])
         await page.goto(`${pr.url}&file=c.ts`)
         await ready(page)
-        await page.locator('#btn-edit').click()
         await page.locator('.sbs-right .view-line').first().click()
         await page.keyboard.press('Control+Home')
         await page.keyboard.press('F7')

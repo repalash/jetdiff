@@ -996,9 +996,9 @@ const state = {
     shelfCollapsed: new Set(), // the ids of the Shelf's entries collapsed
     shelfShown: null, // the shelved file shown against its current version: {id, path}
     shelfModels: null, // its two models, disposed when the next file shows
-    editing: false, // edit mode: the right side (the PR head) is editable
+    editing: true, // edit mode: the right side (the PR head) is editable as it shows; the pencil turns it off
     inFolder: false, // a folder shows, whose files are edited as they show
-    editingElsewhere: false, // edit mode as it was before a folder showed
+    editingElsewhere: true, // edit mode as it was before a folder showed
     editableFile: false,
     pristine: null, // the open file's text at the head
     editableLeft: false, // the left side of the file shown is editable too (two folders compared)
@@ -1009,6 +1009,7 @@ const state = {
     notes: [], // what the change set shown leaves out or could not read (changeSetNotices)
     mdHeld: false, // the open file is Markdown too long to preview, shown as code
     mdShown: new Set(), // the long Markdown files Preview was asked to show anyway
+    codeFor: null, // the file just made here (New File), which opens as code to type in, whatever Preview says
 }
 
 const currentFile = () => state.order[state.index]
@@ -2459,6 +2460,7 @@ async function openFileAt(i, push = true, keepScroll = false, land = 0) {
     const f = state.order[i]
     if (!f) return
     disarmStep()
+    if (f.path !== state.codeFor) state.codeFor = null
     // as in the IDE, leaving a file saves it, and Back goes to where it was left
     if (f.path !== currentFile()?.path) {
         if (isLocal(state.cs)) saveFolder()
@@ -2537,9 +2539,9 @@ async function openFileAt(i, push = true, keepScroll = false, land = 0) {
         setLoading(false)
         return showBinary(f, orig, mod)
     }
-    // a file of a branch or a folder with no edit shows on its own, as in the editor; its edit shows as a diff, and so
-    // does editing a branch's (a folder's is edited on its own, then shows as a diff)
-    if (project && !f.created && !state.edits.has(f.path) && (isFolder(cs) || !(editable && state.editing))) {
+    // a file of a branch or a folder with no edit shows on its own, as in the editor, and is edited there; once edited,
+    // it shows as a diff (onPlainEdited)
+    if (project && !f.created && !state.edits.has(f.path)) {
         state.editableFile = editable
         return showBranchFile(f, mod, id, keepScroll, roTag)
     }
@@ -2680,7 +2682,7 @@ async function showBranchFile(f, c, id, keepScroll, roTag) {
                 addRoot(uri, tsSource(cs.headSha))
                 registerHover(monaco, monLang)
             }
-            if (cs.folder && state.editableFile) {
+            if (state.editableFile) {
                 const pristine = modelText(model)
                 model.onDidChangeContent(() => onPlainEdited(f, model, pristine))
             }
@@ -2704,14 +2706,13 @@ function isMarkdown(path) {
     return /\.(md|markdown|mdx)$/i.test(path)
 }
 
-// a folder's files are always edited as they show: its Markdown shows as set (Code to edit it)
+// files are edited as they show: Markdown shows as set (Code to edit it), but for a file just made here
 function mdPreviewOn(f) {
-    return isMarkdown(f.path) && settings.mdPreview && !(state.editing && state.editableFile && !isFolder(state.cs)) && !state.mdFailed
+    return isMarkdown(f.path) && settings.mdPreview && !state.mdFailed && state.codeFor !== f.path
 }
 
 function toggleMdPreview() {
     setSetting('mdPreview', !settings.mdPreview)
-    if (settings.mdPreview && state.editing) state.editing = false
     reopenFile(true)
 }
 
@@ -3431,12 +3432,13 @@ function applyEditable() {
     updateUniArrows()
     // a folder's file on its own is edited there (and still while its edit opens against its first read, so no key
     // is lost); the editor also shows files read-only (showOutside)
-    const plainOn = on && state.plain && isFolder(state.cs)
+    const plainOn = on && state.plain && isProject(state.cs)
     if (!state.plainSwitch) state.fileEd?.updateOptions({readOnly: !plainOn, domReadOnly: !plainOn})
     $('#btn-edit').hidden = !(ok || state.editableLeft)
     $('#btn-edit').classList.toggle('on', on || left)
-    $('#btn-edit').title = isLocal(state.cs) ? (on || left ? 'Stop editing: the files show read-only' : `Edit the files (saved to ${editFolders()[0].folder.writable ? 'the folder' : 'this tab'})`)
-        : isBranch(state.cs) ? `${on ? 'Stop editing' : 'Edit the file'} (then commit to the branch)` : 'Edit the pull request\'s files (then commit to its branch)'
+    $('#btn-edit').title = on || left ? 'Stop editing: the files show read-only'
+        : isLocal(state.cs) ? `Edit the files (saved to ${editFolders()[0].folder.writable ? 'the folder' : 'this tab'})`
+            : isBranch(state.cs) ? 'Edit the files (then commit to the branch)' : 'Edit the pull request\'s files (then commit to its branch)'
     $('#viewer').classList.toggle('editing', on || left)
 }
 
@@ -3448,21 +3450,8 @@ function mainEditor() {
     return null
 }
 
-async function setEditing(on) {
+function setEditing(on) {
     state.editing = on
-    const f = currentFile()
-    // a Markdown preview is not editable: editing shows the code
-    if (f && isMarkdown(f.path) && settings.mdPreview && state.editableFile && !isFolder(state.cs)) return reopenFile(true)
-    // a branch's file shows on its own until edited: editing shows it against the head, where it was
-    if (isBranch(state.cs) && f && state.editableFile && !f.created && !state.edits.has(f.path)) {
-        const ed = mainEditor(), at = ed?.getModel() && {top: ed.getScrollTop(), pos: ed.getPosition()}
-        await openFileAt(state.index, false, true)
-        const now = mainEditor()
-        if (at && now?.getModel()) {
-            now.setScrollTop(at.top)
-            if (at.pos) now.setPosition(at.pos)
-        }
-    }
     applyEditable()
     if (on && state.editableFile && !isLocal(state.cs)) {
         mainEditor()?.focus()
@@ -3529,7 +3518,11 @@ function onPlainEdited(f, model, pristine) {
         const now = mainEditor()
         if (currentFile()?.path !== f.path || now === ed || !now?.getModel()) return
         const latest = modelText(model)
-        if (modelText(now.getModel()) !== latest) now.getModel().setValue(latest)
+        // the keys typed meanwhile, as one edit whose changes are computed at once (as an applied change's are)
+        if (modelText(now.getModel()) !== latest) {
+            state.applying = true
+            try { now.getModel().setValue(latest) } finally { state.applying = false }
+        }
         now.setScrollTop(top)
         now.setPosition(ed.getPosition())
         now.focus()
@@ -4031,6 +4024,7 @@ async function createFile(path) {
     state.edits.set(path, '')
     state.added.add(path)
     state.editing = true
+    state.codeFor = path
     renderEdits()
     if (isFolder(state.cs)) saveFolder([path])
     if (mobileQuery.matches) closeDrawer()
@@ -5785,19 +5779,30 @@ function setLoading(on) {
     $('#loading-bar')?.classList.toggle('on', on)
 }
 
+// ⌘S said once what happens to the edits (onKey)
+let saveTold = false
+
 function onKey(e) {
-    if ($('#dialog').open || state.palette?.isOpen || choosing() || menuKeys) return
     const k = e.key.toLowerCase()
     const mod = e.metaKey || e.ctrlKey
+    // ⌘S is never the browser's Save Page here, in a dialog either
+    if (mod && !e.altKey && !e.shiftKey && k === 's') e.preventDefault()
+    if ($('#dialog').open || state.palette?.isOpen || choosing() || menuKeys) return
     // Find Action (Ctrl/⌘+Shift+A), Go to File (Ctrl/⌘+P, Ctrl/⌘+Shift+O), Search Everywhere (Ctrl/⌘+K)
     if (mod && !e.altKey && (e.shiftKey ? k === 'a' || k === 'o' : k === 'p' || k === 'k')) {
         e.preventDefault()
         return state.palette.open(k === 'a' ? 'actions' : k === 'k' ? 'all' : 'files')
     }
-    // Save All, as in the IDE
-    if (mod && !e.altKey && !e.shiftKey && k === 's' && isLocal(state.cs)) {
+    // Save All, as in the IDE: a folder's edits saved now; elsewhere they are kept as typed, and the browser's Save Page is
+    // not what the keys mean here
+    if (mod && !e.altKey && !e.shiftKey && k === 's') {
         e.preventDefault()
-        return saveAll()
+        if (isLocal(state.cs)) return saveAll()
+        if (!saveTold && state.edits?.size) {
+            saveTold = true
+            toast('Your edits are kept here as you type: commit to push them', 'info', 3000)
+        }
+        return
     }
     if (e.target.closest?.('input, textarea') && !e.target.closest('.monaco-editor')) return
     // Accept Left or Right Side with the focus off the editors (in them, Monaco runs them: keymap.js)

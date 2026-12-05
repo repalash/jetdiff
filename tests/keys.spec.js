@@ -19,7 +19,6 @@ async function editing(page, path, text, line = 1) {
     const {url} = fakePr(page.github, ++number, [{filename: path, old: '\n' + text, new: text}])
     await page.goto(`${url}&file=${path}`)
     await ready(page)
-    await page.locator('#btn-edit').click()
     await page.locator('.sbs-right .view-line').nth(line - 1).click()
     await page.keyboard.press('Home')
 }
@@ -59,7 +58,6 @@ async function twoFiles(page) {
     const {url} = fakePr(page.github, ++number, [{filename: 'a.txt', old: 'one two\n', new: 'one two three\n'}, {filename: 'b.txt', old: 'x\n', new: 'y\n'}])
     await page.goto(`${url}&file=a.txt`)
     await ready(page)
-    await page.locator('#btn-edit').click()
     await page.locator('.sbs-right .view-line').first().click()
     await page.keyboard.press('Home')
 }
