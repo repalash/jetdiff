@@ -332,6 +332,80 @@ While a snapshot shows, a bar at the top says where its data comes from; Exit th
 packs are a fallback for when GitHub cannot be reached: online, everything comes from GitHub; with no network, the
 pull requests a pack holds open from it, under the same bar.
 
+## In Claude (MCP App)
+
+jetdiff is also an [MCP App](https://modelcontextprotocol.io/extensions/apps/overview): added to Claude as a connector,
+it lets Claude open any GitHub pull request, commit, compare, branch, folder, file or repository in jetdiff's viewer,
+right in the conversation. Ask, for example, *"Open repalash/threepipe#193 in jetdiff"* or *"Show me this PR's diff"*
+with a link.
+
+**Add it to Claude** (any plan; on the Free plan, one custom connector):
+
+1. Open [Customize → Connectors](https://claude.ai/customize/connectors), choose **Add**, then **Add custom connector**.
+2. Enter the URL `https://jetdiff.com/mcp` (exactly so: Claude derives the origin it shows the app from the URL), and a
+   name, `jetdiff`. Choose **No sign-in** if the dialog asks how people sign in: jetdiff needs none. **Add**.
+3. In a chat, turn jetdiff on under **+ → Connectors**, and ask Claude to open a link. Claude asks before it calls the
+   tool, and, the first time, to allow jetdiff.com to show inside the conversation: allow it.
+
+On a Team or Enterprise plan, an Owner adds it in **Organization settings → Connectors** (**Add**, then the custom
+connector, type **Web**), and members connect it from their own connectors.
+
+**What works.** The viewer is jetdiff itself, as on the site: the changed files, the side-by-side and unified views,
+the Log and the Timeline, Go to Declaration, Search Everywhere, the keys. The tool takes a GitHub link (`…/pull/123`,
+`…/commit/<sha>`, `…/compare/main...dev`, `…/tree/<branch>/<folder>`, `…/blob/<branch>/<file>#L10`, a repository),
+`owner/repo#123`, `owner/repo` or a jetdiff link, and optionally a `path` and a `line` to open a file at a line. Over the
+viewer, a bar names what is open, with **Open on jetdiff.com** (the same place, in a browser tab; Claude asks to confirm
+the link) and **Full screen** (Claude's side panel or full screen). jetdiff follows Claude's light or dark theme (IntelliJ
+Light or Dark, or the theme chosen in the viewer when it is of the same kind), without changing the theme saved for
+jetdiff. A link the tool cannot read shows why. A host without MCP Apps (Claude Code, for one) gets the jetdiff link in
+the tool's answer.
+
+**Limits.**
+
+- Claude shows another site inside a custom connector's view only where it offers that, which it does for some
+  organizations and conversations ([Claude's docs](https://claude.com/docs/connectors/building/mcp-apps/embedded-sites#where-embedded-sites-load));
+  elsewhere, and when the site is not allowed, the view says so and offers Open on jetdiff.com instead. Full screen and
+  the side panel are not offered everywhere either. Claude's mobile apps are untested.
+- GitHub is read from your browser, as on jetdiff.com; the server reads nothing and returns only the link, so Claude
+  does not see the code. Public repositories open signed out (GitHub allows 60 requests an hour). A **private repository
+  needs a token**, pasted in the viewer's settings (the gear): inside Claude, jetdiff has storage of its own, apart from
+  jetdiff.com's, so the token or sign-in kept on the site is not there, and Sign in with GitHub cannot run in the frame
+  (GitHub's sign-in page refuses to be framed). A token pasted there is kept for jetdiff inside Claude only.
+  Server-side GitHub access is planned (issues/open/mcp-github-auth.md).
+- Local folders do not open in a chat (issues/open/mcp-local-folders.md), and nothing goes back to Claude yet: the
+  review loop, with your edits and reverts, is the next step (issues/open/mcp-review-loop.md). The viewer is no offline
+  app inside Claude.
+
+**Security.** jetdiff refuses to be framed (`frame-ancestors 'none'`) on every page but one, `/embed`, the app as the
+MCP App frames it, which only `https://claude.ai` and the one origin Claude serves this server's views from may frame
+(`https://f99b855e6c1690b80d62c69466497dc6.claudemcpcontent.com`, the first 32 hex digits of the SHA-256 of
+`https://jetdiff.com/mcp`; never `*.claudemcpcontent.com`, which would let any other connector's view frame jetdiff).
+`/embed` opened in a tab is the app's usual page. Clickjacking (a page showing jetdiff in a frame to trick clicks) needs
+something to click that acts for the user, and a framed jetdiff has nothing of the user's: browsers partition a
+third-party frame's storage and cookies by the site around it, so jetdiff framed by another site starts with no token
+and no edits, and the refresh cookie of Sign in with GitHub (SameSite=Lax) is not sent from a frame. Inside Claude, the
+storage is the partition of jetdiff under claude.ai, which only jetdiff's own views can reach, as only they may frame it.
+The MCP App's page and jetdiff talk over a MessagePort the page posts to jetdiff's origin only; the page opens only
+links jetdiff gives it, through Claude. The MCP server keeps nothing between requests, takes no credentials and holds no
+secrets; it answers pages of any https site with CORS (no credentials), and refuses a page served over plain http from
+elsewhere (how a DNS-rebinding page is served) and, on a local server, any page that is not local.
+
+**How it is made.** `https://jetdiff.com/mcp` is a stateless MCP server on the Worker (`worker/mcp.js`), Streamable HTTP
+with JSON answers, for both eras of the protocol (the `initialize` handshake up to 2025-11-25, and 2026-07-28's
+per-request metadata). Its one tool, `open_in_jetdiff`, is read-only and names its MCP App, a `ui://` page
+(`mcp/app.html`) that the chat renders in its sandbox. That page frames jetdiff from its own origin (`/embed`, allowed
+through the page's `frameDomains`), so the app keeps its URL, storage, workers and Content Security Policy unchanged.
+The page passes the tool's result and the chat's theme to jetdiff, and Full screen and links to the chat.
+
+To try it locally, let a local MCP Apps host frame the app by naming its origins in `EMBED_ANCESTORS`
+(space-separated; a deployment's other MCP Apps hosts go there too). For the
+[ext-apps basic-host](https://github.com/modelcontextprotocol/ext-apps/tree/main/examples/basic-host), on ports 8080
+and 8081, started with `SERVERS='["http://localhost:3000/mcp"]'`:
+
+```sh
+npm start -- --var "EMBED_ANCESTORS:http://localhost:8080 http://localhost:8081"
+```
+
 ## Develop
 
 ```sh
@@ -375,11 +449,12 @@ the tests pass (`.github/workflows/ci.yml`), with the repository secrets `CLOUDF
 *Individual Workers Editor* on the jetdiff Worker only) and `CLOUDFLARE_ACCOUNT_ID`, and optionally `APP_CLIENT_SECRET`
 to update the GitHub App's client secret. The domains are attached to the Worker in the Cloudflare dashboard, so the
 token needs no zone or DNS rights. The Worker runs first on
-each request for request logs, the `www` redirect and the security headers, with a Content Security Policy on the pages
-(`worker/headers.js`), but for the libraries' (`vendor/`): those are static asset requests, which are not metered, and
+each request for request logs, the `www` redirect, the MCP server (`/mcp`, In Claude above) and the app it frames
+(`/embed`), and the security headers, with a Content Security Policy on the pages (`worker/headers.js`), but for the
+libraries' (`vendor/`): those are static asset requests, which are not metered, and
 get the same headers from `dist/_headers`.
 Any static host works too: serve `dist/` after `npm run build`, with `404.html` for missing paths and, for the
-policy, the headers of `worker/headers.js`.
+policy, the headers of `worker/headers.js` (the MCP server needs the Worker).
 
 Sign in with GitHub needs the Worker and a GitHub App (`worker/auth.js`): create the app with the callback URL
 `https://<your domain>/auth/callback`, *Expire user authorization tokens* on, no webhook, and the repository

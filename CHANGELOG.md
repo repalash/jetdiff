@@ -3,6 +3,15 @@
 What changed in each version of jetdiff deployed to [jetdiff.com](https://jetdiff.com). The version is
 `package.json`'s; a new feature raises the minor number, a fix the patch number (0.x while jetdiff is young).
 
+## 0.4.0 — 2026-12-05
+
+- jetdiff in Claude: add `https://jetdiff.com/mcp` as a custom connector, and Claude can open a GitHub pull request,
+  commit, compare, branch, folder, file or repository in jetdiff right in the conversation, at a file and a line if
+  asked. It follows Claude's light or dark theme, goes full screen, and opens the same place on jetdiff.com. Where
+  Claude does not show other sites in a chat, it offers the link instead. The README's "In Claude" section has the
+  steps and the limits (a private repository needs a GitHub token added in the viewer).
+- A link can name a line of its file: `&line=42` after `&file=`.
+
 ## 0.3.1 — 2026-12-02
 
 - Back and Forward also remember where you were before Find (⌘F) jumped to a match, before each Find Next (Enter, F3,
