@@ -140,7 +140,7 @@ test('signed in, your open pull requests are listed with the recents', async ({p
     await expect(page.locator('.land-who')).toContainText('GitHub token saved')
 })
 
-test('the tabs: Projects, Customize and Learn, with the arrow keys; Customize sets the theme', async ({page}) => {
+test('the tabs: Projects, Customize, Learn and Claude, with the arrow keys; Customize sets the theme', async ({page}) => {
     await page.goto('./')
     await page.locator('#land-tab-projects').focus()
     await page.keyboard.press('ArrowDown')
@@ -153,7 +153,10 @@ test('the tabs: Projects, Customize and Learn, with the arrow keys; Customize se
     expect(await page.evaluate(() => localStorage.getItem('jd.theme'))).toBe('"intellij-light"')
     await page.locator('#land-tab-customize').focus()
     await page.keyboard.press('End')
+    await expect(page.locator('#land-claude')).toBeVisible()
+    await page.keyboard.press('ArrowUp')
     await expect(page.locator('#land-learn')).toBeVisible()
+    expect(new URL(page.url()).search).toBe('?tab=learn')
 })
 
 test('on a phone the sidebar folds into a row of tabs over the page, with nothing wider than the screen @phone', async ({page}) => {

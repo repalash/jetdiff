@@ -294,6 +294,9 @@ const asksGitHub = (msg) => (Array.isArray(msg) ? msg : [msg]).some((m) => m?.me
  * with a token not valid here is refused with 401 (the client refreshes); a valid one unlocks the view's GitHub tool.
  */
 export async function mcp(request, env, url, {signIn = false} = {}) {
+    // the address opened in a browser: the page on adding jetdiff to Claude. A client's GET asks for an event stream,
+    // which gets the 405 the spec allows (Streamable HTTP: a server that offers no stream to GET)
+    if (request.method === 'GET' && opensPage(request)) return new Response(null, {status: 302, headers: {location: `${url.origin}/claude`}})
     const origin = request.headers.get('origin')
     if (origin !== null && !allowedOrigin(origin, url)) return json(rpcError(null, INVALID_REQUEST, 'Forbidden: this Origin may not call the server'), 403)
     if (request.method === 'OPTIONS') return json(null, 204)
@@ -330,6 +333,13 @@ export async function mcp(request, env, url, {signIn = false} = {}) {
     const out = await legacyMessage(msg, ctx)
     if (out?.response) return withCors(out.response)
     return out ? json(out.body, out.status) : json(null, 202)
+}
+
+/** A browser's navigation (a page, in HTML), not an MCP client's request (JSON, or an event stream). */
+function opensPage(request) {
+    const accept = request.headers.get('accept') || ''
+    if (/text\/event-stream/i.test(accept)) return false
+    return request.headers.get('sec-fetch-dest') === 'document' || /text\/html/i.test(accept)
 }
 
 const isRequest = (m) => m && typeof m === 'object' && m.jsonrpc === '2.0' && typeof m.method === 'string'

@@ -3,6 +3,14 @@
 What changed in each version of jetdiff deployed to [jetdiff.com](https://jetdiff.com). The version is
 `package.json`'s; a new feature raises the minor number, a fix the patch number (0.x while jetdiff is young).
 
+## 0.11.0 — 2026-12-08
+
+- A page on jetdiff in Claude, at [jetdiff.com/claude](https://jetdiff.com/claude): how to add jetdiff to Claude as a
+  connector, what to ask, what you see, how to review and edit Claude's change, and the limits.
+- The start page has a Claude tab with the steps and the connector's URL to copy (a link to it: jetdiff.com/?tab=claude).
+  The start page's tabs are kept in its address, so a link opens the tab.
+- Opening jetdiff.com/mcp in a browser goes to that page.
+
 ## 0.10.2 — 2026-12-08
 
 - jetdiff in Claude: the tool's description says what it opens today, public repositories (a private one opens on

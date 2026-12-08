@@ -347,7 +347,8 @@ pull requests a pack holds open from it, under the same bar.
 jetdiff is also an [MCP App](https://modelcontextprotocol.io/extensions/apps/overview): added to Claude as a connector,
 it lets Claude open any GitHub pull request, commit, compare, branch, folder, file or repository in jetdiff's viewer,
 right in the conversation, or its own change before it commits it. Ask, for example, *"Open repalash/threepipe#193 in
-jetdiff"*, *"Show me this PR's diff"* with a link, or *"Show me your change in jetdiff before you push"*.
+jetdiff"*, *"Show me this PR's diff"* with a link, or *"Show me your change in jetdiff before you push"*. For people
+adding it: [jetdiff.com/claude](https://jetdiff.com/claude) (also the start page's Claude tab).
 
 **Add it to Claude** (any plan; on the Free plan, one custom connector):
 
@@ -403,7 +404,7 @@ Claude's model. Claude runs the view in a sandbox of its own, which may load onl
 Claude a message only when you tap Send.
 
 **How it is made** (for contributors). `https://jetdiff.com/mcp` is a stateless MCP server on the Worker
-(`worker/mcp.js`, Streamable HTTP, both eras of the protocol). Its tool, `open_in_jetdiff`, names its MCP App,
+(`worker/mcp.js`, Streamable HTTP, both eras of the protocol; a browser opening the address is sent to `/claude`). Its tool, `open_in_jetdiff`, names its MCP App,
 `ui://jetdiff/viewer.html` (`mcp/app.html`): a small bootstrap that loads `mcp/boot.js` and the shell, `mcp/shell.js`,
 from the site, which loads the viewer, `js/mcp-app.js`, built from jetdiff's own modules; the view's tools are
 `js/mcp-tools.js`, and unified diffs `js/patch.js`. The tool's definition, the page and the view's tools carry no

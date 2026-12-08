@@ -502,8 +502,8 @@ function completeLinks(input, recent) {
 // tabs, and the tab shown beside it; the Projects tab lists the recents (ProjectsTab), or welcomes a first visit
 // (EmptyStateProjectsPanel)
 
-const LAND_TABS = [['projects', 'Projects'], ['customize', 'Customize'], ['learn', 'Learn']]
-// the tab shown, and the groups of the Projects tab collapsed, while the page is open
+const LAND_TABS = [['projects', 'Projects'], ['customize', 'Customize'], ['learn', 'Learn'], ['claude', 'Claude']]
+// the tab shown (kept in the URL, as ?tab=, but the Projects tab), and the groups of the Projects tab collapsed, while the page is open
 let landTab = 'projects'
 const landCollapsed = new Set()
 // what came late (the snapshot, your pull requests) fills the page it was asked for only
@@ -607,6 +607,7 @@ const emptyProjectsHtml = () => `
             <button type="button" class="land-link" id="land-more" aria-haspopup="menu">More Actions ${icons.chevronDown}</button>
         </div>
         <p class="land-hint" id="land-folder-mode">${folderModeText()}</p>
+        <p class="land-hint">Also in Claude: <a class="land-link" href="./claude">add jetdiff as a connector</a>.</p>
         <figure class="land-figure">${shotHtml()}<figcaption>A pull request in jetdiff</figcaption></figure>
     </div>`
 
@@ -622,6 +623,8 @@ const aboutHtml = () => `
         <p class="land-help">GitHub pull requests, commits, compares, branches and whole repositories: a tree of the changes,
         whole files with highlighting, the commits and the conversation, and edits committed back.</p>
         <p class="land-help">Or folders of this device: edit them, or compare and merge two. Online or offline, on any device.</p>
+        <p class="land-help">And in Claude: <a class="land-link" href="./claude">add jetdiff as a connector</a>, and Claude shows
+        pull requests and its own changes in jetdiff's diff, in the conversation.</p>
         <figure class="land-figure">${shotHtml(true)}<figcaption>A pull request in jetdiff</figcaption></figure>
     </aside>`
 
@@ -700,10 +703,37 @@ const learnHtml = () => `
                 <a class="land-link" href="${CHANGELOG_URL}" target="_blank" rel="noopener">What's new in ${esc(VERSION)} ${icons.external}</a>
                 <a class="land-link" href="${REPO_URL}" target="_blank" rel="noopener">Source code (MIT) ${icons.external}</a>
                 <a class="land-link" href="${REPO_URL}/issues" target="_blank" rel="noopener">Report an issue ${icons.external}</a>
+                <a class="land-link" href="./claude">jetdiff in Claude</a>
                 <a class="land-link" href="./privacy">Privacy</a>
             </p>
         </section>
         ${shotHtml(true)}
+    </div>`
+
+/** The connector's address: this server's own (jetdiff.com's, or a local one's) */
+const mcpUrl = () => `${location.origin}/mcp`
+
+/** The Claude tab: jetdiff as a connector in Claude, how to add it in short; the page /claude has the rest. */
+const claudeHtml = () => `
+    <div class="land-learn land-claude">
+        <h2 class="sr-only">Claude</h2>
+        <p class="land-lead">Add jetdiff to Claude as a connector, and Claude shows GitHub pull requests, commits and
+        branches, or its own change, in jetdiff's diff, right in the conversation. You can edit its change there and send
+        your edits back.</p>
+        <section><h3>Add it to Claude</h3>
+            <ol class="land-steps">
+                <li>Open <a class="land-link" href="https://claude.ai/customize/connectors" target="_blank" rel="noopener">Customize → Connectors ${icons.external}</a>
+                in Claude, choose <b>Add</b>, then <b>Add custom connector</b>.</li>
+                <li>Enter this URL and the name <b>jetdiff</b>, with <b>No sign-in</b>, then <b>Add</b>:
+                    <div class="land-agent">
+                        <p class="land-agent-line" id="land-mcp-url">${esc(mcpUrl())}</p>
+                        <button class="btn btn-small" id="land-mcp-copy">${icons.copy} Copy</button>
+                    </div></li>
+                <li>In a chat, turn jetdiff on under <b>+ → Connectors</b>, and ask: <i>“Open repalash/threepipe#193 in jetdiff”</i>.</li>
+            </ol>
+            <p class="land-hint">On a Team or Enterprise plan, an Owner adds it in Organization settings → Connectors.</p>
+        </section>
+        <a class="land-link" href="./claude">More about jetdiff in Claude: what you see, the review loop, limits</a>
     </div>`
 
 /** The sidebar's foot: who GitHub sees (IntelliJ's account at the foot of its Welcome screen), and the footer. */
@@ -713,7 +743,8 @@ function accountHtml() {
         ${who ? `<div class="land-who">${who}</div>` : `<button class="btn land-wide" id="land-signin" hidden>${icons.github} Sign in with GitHub</button>`}
         <button type="button" class="land-link" id="land-token">${signedIn() ? 'Sign out or use a token…' : getToken() ? 'Change or remove the token…' : 'Or add a token…'}</button>
         <p class="land-foot">Your token stays in this browser and goes only to GitHub.
-        Open source (MIT) on <a href="${REPO_URL}" target="_blank" rel="noopener">GitHub</a>.</p>`
+        Open source (MIT) on <a href="${REPO_URL}" target="_blank" rel="noopener">GitHub</a>.
+        <a href="./claude">In Claude</a> · <a href="./privacy">Privacy</a></p>`
 }
 
 /**
@@ -725,7 +756,9 @@ function showLanding(error = null, retry = null) {
     $('#app').hidden = true
     const el = $('#landing')
     el.hidden = false
+    const asked = new URLSearchParams(location.search).get('tab')
     if (error) landTab = 'projects'
+    else if (LAND_TABS.some(([id]) => id === asked)) landTab = asked
     const render = ++landRenders
     const current = () => render === landRenders && !el.hidden
     const rec = recents()
@@ -753,6 +786,7 @@ function showLanding(error = null, retry = null) {
                 </section>
                 <section class="land-panel" role="tabpanel" id="land-customize" aria-labelledby="land-tab-customize"${landTab === 'customize' ? '' : ' hidden'}>${customizeHtml()}</section>
                 <section class="land-panel" role="tabpanel" id="land-learn" aria-labelledby="land-tab-learn"${landTab === 'learn' ? '' : ' hidden'}>${learnHtml()}</section>
+                <section class="land-panel" role="tabpanel" id="land-claude" aria-labelledby="land-tab-claude"${landTab === 'claude' ? '' : ' hidden'}>${claudeHtml()}</section>
             </main>
         </div>`
 
@@ -766,6 +800,11 @@ function showLanding(error = null, retry = null) {
             $('#' + t.getAttribute('aria-controls')).hidden = !on
         }
         if (focus) tab.focus()
+        // in place, as the app's tabs are kept (setTab): a link to the page opens the tab
+        const p = new URLSearchParams(location.search)
+        if (landTab === 'projects') p.delete('tab')
+        else p.set('tab', landTab)
+        history.replaceState(history.state, '', p.size ? '?' + p : location.pathname)
     }
     for (const t of tabs) t.onclick = () => selectTab(t)
     $('.land-tabs', el).onkeydown = (e) => {
@@ -936,6 +975,15 @@ function showLanding(error = null, retry = null) {
     $('#land-keymap').onchange = (e) => setKeymapSetting(e.target.value)
     $('#land-offline').onclick = () => offlineDialog()
     $('#land-pack').onclick = () => pickPack()
+    $('#land-mcp-copy').onclick = async () => {
+        try {
+            await navigator.clipboard.writeText(mcpUrl())
+            toast('Copied: paste it into Claude\'s Add custom connector')
+        } catch {
+            getSelection().selectAllChildren($('#land-mcp-url'))
+            toast('Select and copy the highlighted URL', 'error')
+        }
+    }
     $('#land-agent-copy').onclick = async () => {
         try {
             await navigator.clipboard.writeText(AGENT_LINE)
