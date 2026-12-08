@@ -36,7 +36,12 @@ test('a pull request shows in the chat itself, under the strictest policy (no fr
     await expect(app.locator('.mv-tree .tr-file.sel .tn')).toHaveText('CloudAuth.ts')
     await expect(app.locator('.mv-pos')).toHaveText('1/5')
     await expect(app.locator('.mv-diff-count')).toHaveText(/^\d+ differences$/)
-    await expect(app.locator('.mv-view-sbs.active .sbs-head-right')).toContainText('Head of the pull request')
+    // one bar: what is open, then the diff's tools, then the page's actions; the file's header one line, the head's
+    // name in a tooltip
+    await expect(app.locator('.mv-bar > .mv-tools .toolbar .mv-next-diff')).toBeVisible()
+    expect(await app.locator('.mv-bar').evaluate((el) => el.getBoundingClientRect().height)).toBe(40)
+    expect(await app.locator('.mv-view-sbs.active .sbs-head').evaluate((el) => el.getBoundingClientRect().height)).toBe(24)
+    await expect(app.locator('.mv-view-sbs.active .sbs-head-right .sha')).toHaveAttribute('title', 'Head of the pull request')
     // the diff came from Monaco's worker code run on the page, and nothing is framed
     expect(warnings.some((w) => /Falling back to loading web worker code in main thread/.test(w))).toBe(true)
     expect(await frame.evaluate(() => document.querySelectorAll('iframe').length)).toBe(0)
@@ -99,7 +104,7 @@ test('a file at a line; Open on jetdiff.com asks the chat to open where the view
     expect(await caret(frame)).toBe(60)
     const {app} = chat
     const origin = new URL(baseURL).origin
-    await expect(app.locator('#open')).toHaveText(`Open on ${new URL(origin).host}`)
+    await expect(app.locator('#open')).toHaveAttribute('aria-label', `Open on ${new URL(origin).host}`)
     await app.locator('.mv-tree .tr-file[data-file="plugins/cloud/tests/auth.test.ts"]').click()
     await app.locator('#open').click()
     await expect.poll(async () => (await received(page, 'ui/open-link')).map((m) => m.params.url)).toEqual([`${origin}/?pr=repalash/threepipe/193&file=plugins/cloud/tests/auth.test.ts`])
@@ -147,8 +152,14 @@ test('inline on a phone, a card: what the link opened and its files; Show the di
     await expect(app.locator('#mv')).toHaveAttribute('data-layout', 'full')
     await expect(app.locator('.mv-view-uni.active .uni-head')).toContainText('plugins/cloud/tests/auth.test.ts')
     await expect(app.locator('.mv-loading')).not.toHaveClass(/\bon\b/)
+    // two rows (what is open with the actions, then the tools, 36px touch targets), the file's header one line: the
+    // code starts under 112px; the title is in the files' drawer
+    await expect(app.locator('#title')).toBeHidden()
+    expect(await app.locator('.mv-view-uni.active .monaco-editor').first().evaluate((el) => el.getBoundingClientRect().top)).toBeLessThan(112)
+    expect(await app.locator('.mv-next-diff').evaluate((el) => el.getBoundingClientRect().height)).toBe(36)
     await app.locator('.mv-drawer').click()
     await expect(app.locator('.mv-side')).toBeInViewport()
+    await expect(app.locator('.mv-side-what')).toHaveText(`#193 ${TITLE}`)
     await app.locator('.mv-tree .tr-file[data-file="plugins/cloud/CHANGELOG.md"]').click()
     await expect(app.locator('.mv-side')).not.toBeInViewport()
     await expect(app.locator('.mv-pos')).toHaveText('3/5')

@@ -3,6 +3,14 @@
 What changed in each version of jetdiff deployed to [jetdiff.com](https://jetdiff.com). The version is
 `package.json`'s; a new feature raises the minor number, a fix the patch number (0.x while jetdiff is young).
 
+## 0.8.2 — 2026-12-08
+
+- jetdiff in Claude shows more code: one bar above it instead of three, with what is open on the left and the diff's
+  tools on the right (Open on jetdiff.com is an icon there), and each file's header on one line, its path shortened from
+  the start so the file's name stays. The code now starts 65px from the top instead of 103 (130 in a narrow side panel).
+  On a phone, the bar is two rows and the title moves into the files' drawer.
+- jetdiff in Claude no longer risks an error when a file opens in the unified view.
+
 ## 0.8.1 — 2026-12-05
 
 - The Commit panel shows your changes: a file opened from its list shows the pull request's head against your version

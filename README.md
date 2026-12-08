@@ -365,10 +365,12 @@ access. jetdiff saves and pushes nothing. If Claude changes more, it shows the f
 On a Team or Enterprise plan, an Owner adds it in **Organization settings → Connectors** (**Add**, then the custom
 connector, type **Web**), and members connect it from their own connectors.
 
-**What works.** The viewer is drawn inside the conversation, from jetdiff's own code: a header with what is open, as
-jetdiff.com's title bar says it (the repository, the number and title, a pull request's state; the title alone for
-Claude's own change), **Open on jetdiff.com** (the same place, at the file shown, in a browser tab;
-Claude asks to confirm the link) and **Full screen** (Claude's side panel or full screen); the changed files, as a tree,
+**What works.** The viewer is drawn inside the conversation, from jetdiff's own code, with one bar above the code as an
+IDE has: what is open on the left, as jetdiff.com's title bar says it (the repository, the number and title, a pull
+request's state; the title alone for Claude's own change), and on the right the diff's tools, **Open on jetdiff.com**
+(the same place, at the file shown, in a browser tab; Claude asks to confirm the link) and **Full screen** (Claude's
+side panel or full screen); each file's header is one line. On a phone, the bar is two rows, and the title is in the
+files' drawer. Then the changed files, as a tree,
 and IntelliJ's side-by-side viewer with its curved connectors (or the unified view), highlighted as on the site, with
 Next and Previous Difference (F7 and Shift+F7, and pressed again at the last difference, into the next file),
 Previous and Next File, and Collapse Unchanged Fragments. A branch, a folder, a file or a repository shows its files

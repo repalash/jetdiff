@@ -137,14 +137,14 @@ function lineAt(ed, y) {
  * is, in a line. `github(path, accept)`: GitHub read through jetdiff's server with the connector's sign-in (a link's
  * private repository); `sign`: that sign-in, for what the view says ({in, can, app}, describeError).
  */
-export function mountViewer(root, {url, content, theme = 'dark', layout = 'inline', host, github, sign}) {
-    return new Viewer(root, {url, content, theme, layout, host, github, sign})
+export function mountViewer(root, {url, content, theme = 'dark', layout = 'inline', host, github, sign, bar}) {
+    return new Viewer(root, {url, content, theme, layout, host, github, sign, bar})
 }
 
 export {listTools, callTool} from './mcp-tools.js'
 
 class Viewer {
-    constructor(root, {url, content, theme, layout, host, github, sign = {}}) {
+    constructor(root, {url, content, theme, layout, host, github, sign = {}, bar}) {
         this.sign = sign
         if (github) setTransport(serverTransport(github))
         if (content) {
@@ -182,7 +182,10 @@ class Viewer {
         this.uniCur = -1
         this.root = root
         root.innerHTML = this._html()
-        this.$ = (sel) => root.querySelector(sel)
+        // the toolbar goes into the page's header bar (`bar`), beside what is open, so the code starts higher
+        this.bar = bar
+        bar?.replaceChildren(root.querySelector('.toolbar'))
+        this.$ = (sel) => root.querySelector(sel) || bar?.querySelector(sel)
         this._wire()
         applyThemeCss(themeById(THEMES[theme]))
         this.setLayout(layout)
@@ -209,6 +212,7 @@ class Viewer {
                         <button type="button" class="tb-btn mv-collapse-all" title="Collapse All">${icons.collapse}</button>
                         <span class="spacer"></span>
                     </div>
+                    <div class="mv-side-what"></div>
                     <div class="tree mv-tree"></div>
                 </aside>
                 <div class="scrim only-mobile mv-scrim"></div>
@@ -319,6 +323,8 @@ class Viewer {
         this._card()
         this.$('.mv-github').hidden = !!this.content
         this.$('.mv-side-title').textContent = this.project ? 'Project' : 'Changes'
+        const info = this._info()
+        this.$('.mv-side-what').innerHTML = `${info.ref ? `<span class="ref">${esc(info.ref)}</span> ` : ''}${esc(info.title)}`
         this.$('.mv-modes').hidden = this.project
         this.$('.mv-fold').hidden = this.project
         this.$('.mv-prev-diff').hidden = this.project
@@ -616,22 +622,27 @@ class Viewer {
         ed.trigger('jetdiff', 'undo', null)
     }
 
+    /**
+     * The file's headers, each one line: {left, right} for the two sides, `one` for the unified view (both commits and the
+     * path). The path is cut from its start where it does not fit (the page's CSS), so the file's name stays.
+     */
     _labels(f) {
         const cs = this.cs, added = f.status === 'added', lock = this._editable(f) ? '' : icons.lock
+        const path = (p) => `<span class="path"><bdi>${esc(p)}</bdi></span>`
+        const tags = (f.prevPath ? path(f.path) : '') + (added ? '<span class="tag tag-add">new file</span>' : '')
         if (cs.content) {
             return {
-                left: `${icons.lock}<span class="dim">Before</span><span class="path">${esc(f.prevPath || f.path)}</span>`,
-                right: `${lock}<span class="dim">${f.status === 'removed' ? 'Deleted' : 'After'}</span>`
-                    + (f.prevPath ? `<span class="path">${esc(f.path)}</span>` : '')
-                    + (added ? '<span class="tag tag-add">new file</span>' : ''),
+                left: `${icons.lock}<span class="dim">Before</span>${path(f.prevPath || f.path)}`,
+                right: `${lock}<span class="dim">${f.status === 'removed' ? 'Deleted' : 'After'}</span>${tags}`,
             }
         }
+        const base = `<span class="sha">${added ? '∅' : shortSha(cs.baseSha) || '∅'}</span>`
+        const head = f.status === 'removed' ? '<span class="sha">Deleted</span>'
+            : `<span class="sha"${cs.pr && !cs.commit && !cs.range ? ' title="Head of the pull request"' : ''}>${shortSha(cs.headSha)}</span>`
         return {
-            left: `${icons.lock}<span class="sha">${added ? '∅' : shortSha(cs.baseSha) || '∅'}</span><span class="path">${esc(f.prevPath || f.path)}</span>`,
-            right: `${lock}<span class="sha">${f.status === 'removed' ? 'Deleted' : shortSha(cs.headSha)}</span>`
-                + (cs.pr && !cs.commit && !cs.range ? '<span class="dim">Head of the pull request</span>' : '')
-                + (f.prevPath ? `<span class="path">${esc(f.path)}</span>` : '')
-                + (added ? '<span class="tag tag-add">new file</span>' : ''),
+            left: `${icons.lock}${base}${path(f.prevPath || f.path)}`,
+            right: `${lock}${head}${tags}`,
+            one: `${lock}${base}<span class="to">→</span>${head}${path(f.prevPath || f.path)}${tags}`,
         }
     }
 
@@ -685,9 +696,10 @@ class Viewer {
             this._show('unified')
             // the agent's content: one line, the file's path (its sides are the change, not commits)
             const content = this.cs.content
-            this.$('.mv-uni-l').innerHTML = content ? `<span class="path">${esc(f.path)}</span>${f.prevPath ? `<span class="dim">renamed from ${esc(f.prevPath)}</span>` : ''}` : labels.left
-            this.$('.mv-uni-r').innerHTML = content ? '' : labels.right
-            this.$('.mv-uni-r').hidden = !!content
+            // one line: the path (and, for a link, the two commits)
+            this.$('.mv-uni-l').innerHTML = content ? `<span class="path"><bdi>${esc(f.path)}</bdi></span>${f.prevPath ? `<span class="dim">renamed from ${esc(f.prevPath)}</span>` : ''}` : labels.one
+            this.$('.mv-uni-r').innerHTML = ''
+            this.$('.mv-uni-r').hidden = true
             const de = this._unified()
             de.updateOptions({readOnly: !editable, domReadOnly: !editable, hideUnchangedRegions: this._hideUnchanged(!unknown)})
             this.uniEditable = editable
@@ -812,7 +824,7 @@ class Viewer {
         model.onDidChangeContent(() => this._edited(f, model, () => null))
         const editable = this._editable(f)
         ed.updateOptions({readOnly: !editable, domReadOnly: !editable})
-        this.$('.mv-file-head').innerHTML = `${editable ? '' : icons.lock}<span class="sha">${shortSha(this.cs.headSha)}</span><span class="path">${esc(f.path)}</span><span class="dim">${esc(this.cs.branch.name)}</span>`
+        this.$('.mv-file-head').innerHTML = `${editable ? '' : icons.lock}<span class="sha">${shortSha(this.cs.headSha)}</span><span class="path"><bdi>${esc(f.path)}</bdi></span><span class="dim">${esc(this.cs.branch.name)}</span>`
         this._show('file')
         if (at) this._place(at)
         else ed.setScrollPosition({scrollTop: 0, scrollLeft: 0})
@@ -1014,6 +1026,8 @@ class Viewer {
         else if (from === 'caret' && editor.getModel()) i = changeFrom(changes, editor === de.getOriginalEditor() ? 'L' : 'R', editor.getPosition().lineNumber - 1, dir)
         else {
             const ed = de.getModifiedEditor(), top = ed.getScrollTop()
+            // the diff editor can have its pair while its new side's editor has none yet (a scroll on the way in)
+            if (!ed.getModel()) return -1
             i = changeFrom(changes, 'R', top < 1 && dir > 0 ? -1 : lineAt(ed, top + ed.getLayoutInfo().height / 2), dir)
         }
         return i >= 0 && i < changes.length ? i : -1
@@ -1328,5 +1342,6 @@ class Viewer {
         this.fileEd?.dispose()
         for (const m of [...this.models, ...this.retired]) m.dispose()
         this.root.innerHTML = ''
+        this.bar?.replaceChildren()
     }
 }

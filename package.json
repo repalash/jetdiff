@@ -1,6 +1,6 @@
 {
   "name": "jetdiff",
-  "version": "0.8.1",
+  "version": "0.8.2",
   "private": true,
   "description": "Code changes in an IDE-style side-by-side diff, on any device, online or offline.",
   "license": "MIT",

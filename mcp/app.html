@@ -49,7 +49,8 @@
     html[data-mode="fullscreen"] .mv { height: 100vh; height: 100dvh; }
     .mv button { font: inherit; color: inherit; }
 
-    /* the header: what is open, and the two actions */
+    /* the header, one bar as an IDE's: what is open on the left, the diff's tools (the viewer's toolbar, moved here) and
+       the page's actions on the right; under 600px, the tools a second row */
     .mv-bar { flex: none; display: flex; align-items: center; gap: 4px; height: 40px; padding: 0 6px 0 10px; min-width: 0;
         border-bottom: 1px solid var(--border); }
     .mv-logo { flex: none; width: 20px; height: 20px; margin-right: 6px; }
@@ -82,10 +83,46 @@
     .mv-act.send:hover { background: var(--accent); filter: brightness(1.1); }
     .mv-act.send:disabled { background: none; color: var(--fg-dim); cursor: default; filter: none; }
     .mv-act svg { flex: none; }
-    @media (max-width: 560px) { .mv-act:not(.send) .txt { display: none; } .mv-act:not(.send) { padding: 0; } .mv:not([data-layout="card"]) .mv-project { display: none; } }
+    .mv-tools { flex: none; display: flex; min-width: 0; }
+    .mv-tools .toolbar { height: auto; padding: 0; gap: 2px; overflow: visible; }
+    .mv-tools .diff-count { margin: 0 4px 0 6px; }
+    .mv[data-layout="card"] .mv-tools, .mv:not([data-state="ready"]) .mv-tools { display: none; }
+    /* between the diff's tools and the page's actions */
+    .mv-tools + .mv-act:not([hidden]), .mv-tools + [hidden] + .mv-act:not([hidden]) { margin-left: 4px; }
+    /* jetdiff's phone sizes (style.css) are for touch: a mouse in a narrow panel keeps the toolbar's own */
+    @media (max-width: 760px) and (pointer: fine) { .mv .tb-btn { width: 28px; height: 28px; } }
+    @media (max-width: 760px) { .mv-tools .toolbar { gap: 0; } }
+    @media (max-width: 1100px) { .mv-tools .diff-count { display: none; } }
+    @media (max-width: 599px) {
+        .mv-act:not(.send) .txt { display: none; }
+        .mv-act:not(.send) { padding: 0; }
+        /* two rows: what is open and the actions; the tools, the full width (the title is in the files' drawer) */
+        .mv:not([data-layout="card"]) .mv-bar { flex-wrap: wrap; height: auto; padding-bottom: 0; }
+        .mv:not([data-layout="card"]) .mv-what { height: 40px; }
+        .mv:not([data-layout="card"])[data-source="link"] .mv-title { display: none; }
+        .mv-tools { order: 9; flex: 1 0 100%; height: 40px; margin: 0 -6px 0 -10px; padding: 0 2px; border-top: 1px solid var(--border); }
+        .mv-tools .toolbar { flex: 1; }
+    }
     /* the card's header is what is open (a link's project and reference, or the change's title); its body the details */
     .mv[data-layout="card"][data-state="ready"][data-source="link"] .mv-title { display: none; }
-    @media (pointer: coarse) { .mv-bar { height: 44px; } .mv-act { min-width: 40px; height: 40px; } .mv-act.send { height: 32px; min-width: 0; } }
+    @media (pointer: coarse) { .mv-bar { height: 44px; } .mv-act, .mv .tb-btn { min-width: 36px; height: 36px; } .mv-act.send { height: 32px; min-width: 0; } }
+    /* a phone's two rows: 40px each, its buttons 36px (jetdiff's touch size) */
+    @media (pointer: coarse) and (max-width: 599px) { .mv:not([data-layout="card"]) .mv-bar { height: auto; } .mv-tools .toolbar { height: 40px; } }
+
+    /* a file's header: one line, the path once (cut from its start, so the file's name stays), the commits small */
+    .mv-ide .sbs-head, .mv-ide .uni-head, .mv-ide .file-head { height: 24px; }
+    .mv-ide .uni-head { padding: 0 8px; justify-content: center; }
+    .mv-ide .uni-head > span { flex-wrap: nowrap; height: 20px; min-height: 0; }
+    .mv-ide :is(.sbs-head, .uni-head, .file-head) .sha { font-size: 11.5px; font-variant-numeric: tabular-nums; }
+    .mv-ide :is(.sbs-head, .uni-head, .file-head) .path { direction: rtl; text-align: left; min-width: 0; }
+    .mv-ide .uni-head .to { color: var(--fg-dim); }
+
+    /* the change's title, in the files' drawer where the bar has no room for it */
+    .mv-side-what { display: none; }
+    @media (max-width: 599px) {
+        .mv-side-what { display: block; flex: none; padding: 2px 12px 8px; color: var(--fg-strong); font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+        .mv-side-what .ref { color: var(--fg-dim); font-weight: 400; }
+    }
 
     .mv-stage { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--ed-bg); }
     .mv-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
@@ -177,13 +214,13 @@
             <path d="M43 79C63 79 66 62 79 51C86 45 92 43 101 43H112V79Z" fill="#2996f6"/>
         </svg>
         <div class="mv-what"><span class="mv-project" id="label" hidden></span><span class="mv-name"><span class="mv-ref" id="ref" hidden></span><span class="mv-title" id="title">jetdiff</span></span><span class="mv-pill" id="pill" hidden></span></div>
+        <div class="mv-tools" id="tools"></div>
         <button type="button" class="mv-act send" id="send" hidden>
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 8l11-5.5-4 11-2-4.5z"/><path d="M7.5 9l6-6.5"/></svg>
             <span class="txt" id="send-text">Send to chat</span>
         </button>
-        <button type="button" class="mv-act" id="open" hidden>
+        <button type="button" class="mv-act icon" id="open" hidden aria-label="Open on jetdiff.com">
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 2.5h4.5V7M13.5 2.5L7.5 8.5"/><path d="M12 9.5v3a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3"/></svg>
-            <span class="txt" id="open-text">Open on jetdiff.com</span>
         </button>
         <button type="button" class="mv-act icon" id="full" hidden aria-label="Full screen" title="Full screen">
             <svg id="full-on" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 2.5h4v4M13.5 2.5L9 7M6.5 13.5h-4v-4M2.5 13.5L7 9"/></svg>
@@ -392,8 +429,8 @@
         site = opened.url
         $('title').textContent = opened.label
         const name = url.host
-        $('open-text').textContent = `Open on ${name}`
-        $('open').title = `Open in jetdiff on ${name}${mv.dataset.layout === 'card' ? '' : ', to edit'}`
+        $('open').setAttribute('aria-label', `Open on ${name}`)
+        $('open').title = `Open on ${name}`
         $('open').hidden = false
         start()
     }
@@ -423,6 +460,7 @@
         describe = mod.describeError
         tools = mod
         viewer = mod.mountViewer($('view'), {
+            bar: $('tools'),
             url: opened.url,
             content: opened.content,
             github: signedIn() ? readGitHub : undefined,

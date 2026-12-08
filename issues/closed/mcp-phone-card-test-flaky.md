@@ -12,3 +12,8 @@ steps.js read `ed.getModel().getLineCount()` unguarded), in the unified view the
 
 0.6.3 made the view dispose replaced models only once no editor shows them (`_retire`); it failed once after that, so
 that was not the cause.
+
+Fixed in 0.8.2. With the one header bar, the test failed every time locally (3 of 3), which showed the source: on the
+way into a file in the unified view, a scroll of the new side's editor ran the toolbar's step check (`_uniStepIndex`)
+while that editor had no model yet, and `lineAt` read its line count. The check now gives no step for an editor without
+a model, and the test passes every time (3 of 3, then the full suite).
