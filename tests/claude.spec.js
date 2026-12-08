@@ -39,6 +39,10 @@ test('the page /mcp-apps: served with the policy, its own title, description, ca
 test('the start page\'s Claude tab: the steps, the connector\'s URL with a copy button, a link to /claude; at ?tab=claude, the tab kept in the URL', async ({page, context, baseURL}) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write'])
     const origin = new URL(baseURL).origin
+    // ?tab=mcp, the tab's name, opens it too
+    await page.goto('./?tab=mcp')
+    await expect(page.locator('#land-tab-claude')).toHaveAttribute('aria-selected', 'true')
+    await expect(page.locator('#land-tab-claude')).toHaveText('MCP')
     await page.goto('./?tab=claude')
     await expect(page.locator('#land-tab-claude')).toHaveAttribute('aria-selected', 'true')
     await expect(page.locator('#land-claude')).toBeVisible()
@@ -47,7 +51,7 @@ test('the start page\'s Claude tab: the steps, the connector\'s URL with a copy 
     await page.locator('#land-mcp-copy').click()
     await expect(page.locator('.toast')).toContainText('Copied')
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`${origin}/mcp`)
-    await expect(page.locator('#land-claude a[href="./claude"]')).toBeVisible()
+    await expect(page.locator('#land-claude a[href="./mcp-apps"]')).toBeVisible()
 
     // the other tabs keep theirs in the URL, the Projects tab none
     await page.locator('#land-tab-learn').click()
@@ -61,10 +65,10 @@ test('the start page\'s Claude tab: the steps, the connector\'s URL with a copy 
 
     // /claude from the Projects tab's About, the Learn tab and the footer
     await page.locator('#land-tab-projects').click()
-    await expect(page.locator('#land-projects a[href="./claude"]').first()).toBeVisible()
-    await expect(page.locator('.land-foot a[href="./claude"]')).toBeVisible()
-    await page.locator('#land-claude a[href="./claude"]').evaluate((a) => a.click())
-    await expect(page).toHaveURL(/\/mcp-apps#claude$/)
+    await expect(page.locator('#land-projects a[href="./mcp-apps"]').first()).toBeVisible()
+    await expect(page.locator('.land-foot a[href="./mcp-apps"]')).toBeVisible()
+    await page.locator('#land-claude a[href="./mcp-apps"]').evaluate((a) => a.click())
+    await expect(page).toHaveURL(/\/mcp-apps$/)
 })
 
 test('jetdiff.com/mcp in a browser goes to /mcp-apps; MCP clients\' requests are answered as before', async ({page}) => {

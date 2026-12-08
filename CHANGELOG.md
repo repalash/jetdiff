@@ -10,6 +10,9 @@ What changed in each version of jetdiff deployed to [jetdiff.com](https://jetdif
 - A pull request has a Project view beside Changes, as in IntelliJ: all the files of its branch, the ones it changes in
   their colors. Open any file, edit it, and it commits with your other edits to the pull request's branch. Next File
   stays within the changes, and a link keeps the view. In Claude too, in the files' panel.
+- The start page's Claude tab is the **MCP** tab: the address to copy, Claude's steps, and links to the steps for
+  ChatGPT, VS Code, Cursor, Goose and Codex.
+
 ## 0.11.1 — 2026-12-08
 
 - [jetdiff.com/mcp-apps](https://jetdiff.com/mcp-apps): how to add jetdiff in every app that shows its view in the chat

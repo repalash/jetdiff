@@ -519,7 +519,8 @@ function completeLinks(input, recent) {
 // tabs, and the tab shown beside it; the Projects tab lists the recents (ProjectsTab), or welcomes a first visit
 // (EmptyStateProjectsPanel)
 
-const LAND_TABS = [['projects', 'Projects'], ['customize', 'Customize'], ['learn', 'Learn'], ['claude', 'Claude']]
+// the MCP tab's id is `claude`, its first address (?tab=claude), which links already carry; ?tab=mcp opens it too
+const LAND_TABS = [['projects', 'Projects'], ['customize', 'Customize'], ['learn', 'Learn'], ['claude', 'MCP']]
 // the tab shown (kept in the URL, as ?tab=, but the Projects tab), and the groups of the Projects tab collapsed, while the page is open
 let landTab = 'projects'
 const landCollapsed = new Set()
@@ -628,7 +629,7 @@ const emptyProjectsHtml = () => `
             <button type="button" class="land-link" id="land-more" aria-haspopup="menu">More Actions ${icons.chevronDown}</button>
         </div>
         <p class="land-hint" id="land-folder-mode">${folderModeText()}</p>
-        <p class="land-hint">Also in Claude: <a class="land-link" href="./claude">add jetdiff as a connector</a>.</p>
+        <p class="land-hint">Also in your AI apps (Claude, ChatGPT, VS Code, Cursor): <a class="land-link" href="./mcp-apps">add jetdiff as an MCP app</a>.</p>
         <figure class="land-figure">${shotHtml()}<figcaption>A pull request in jetdiff</figcaption></figure>
     </div>`
 
@@ -644,8 +645,8 @@ const aboutHtml = () => `
         <p class="land-help">GitHub pull requests, commits, compares, branches and whole repositories: a tree of the changes,
         whole files with highlighting, the commits and the conversation, and edits committed back.</p>
         <p class="land-help">Or folders of this device: edit them, or compare and merge two. Online or offline, on any device.</p>
-        <p class="land-help">And in Claude: <a class="land-link" href="./claude">add jetdiff as a connector</a>, and Claude shows
-        pull requests and its own changes in jetdiff's diff, in the conversation.</p>
+        <p class="land-help">And in your AI apps (Claude, ChatGPT, VS Code, Cursor): <a class="land-link" href="./mcp-apps">add jetdiff
+        as an MCP app</a>, and the AI shows pull requests and its own changes in jetdiff's diff, in the chat.</p>
         <figure class="land-figure">${shotHtml(true)}<figcaption>A pull request in jetdiff</figcaption></figure>
     </aside>`
 
@@ -724,7 +725,7 @@ const learnHtml = () => `
                 <a class="land-link" href="${CHANGELOG_URL}" target="_blank" rel="noopener">What's new in ${esc(VERSION)} ${icons.external}</a>
                 <a class="land-link" href="${REPO_URL}" target="_blank" rel="noopener">Source code (MIT) ${icons.external}</a>
                 <a class="land-link" href="${REPO_URL}/issues" target="_blank" rel="noopener">Report an issue ${icons.external}</a>
-                <a class="land-link" href="./claude">jetdiff in Claude</a>
+                <a class="land-link" href="./mcp-apps">jetdiff in your AI apps</a>
                 <a class="land-link" href="./privacy">Privacy</a>
             </p>
         </section>
@@ -734,27 +735,39 @@ const learnHtml = () => `
 /** The connector's address: this server's own (jetdiff.com's, or a local one's) */
 const mcpUrl = () => `${location.origin}/mcp`
 
-/** The Claude tab: jetdiff as a connector in Claude, how to add it in short; the page /claude has the rest. */
+/** The MCP tab: jetdiff in the AI apps that show MCP Apps, how to add it in short; the page /mcp-apps has the rest. */
 const claudeHtml = () => `
     <div class="land-learn land-claude">
-        <h2 class="sr-only">Claude</h2>
-        <p class="land-lead">Add jetdiff to Claude as a connector, and Claude shows GitHub pull requests, commits and
-        branches, or its own change, in jetdiff's diff, right in the conversation. You can edit its change there and send
+        <h2 class="sr-only">MCP</h2>
+        <p class="land-lead">Add jetdiff to an AI app that shows MCP Apps, and it shows GitHub pull requests, commits and
+        branches, or the AI's own change, in jetdiff's diff, right in the chat. You can edit that change there and send
         your edits back.</p>
+        <section><h3>The address</h3>
+            <p class="land-hint">Every app takes the same one, with no sign-in:</p>
+            <div class="land-agent">
+                <p class="land-agent-line" id="land-mcp-url">${esc(mcpUrl())}</p>
+                <button class="btn btn-small" id="land-mcp-copy">${icons.copy} Copy</button>
+            </div>
+        </section>
         <section><h3>Add it to Claude</h3>
             <ol class="land-steps">
-                <li>Open <a class="land-link" href="https://claude.ai/customize/connectors" target="_blank" rel="noopener">Customize → Connectors ${icons.external}</a>
-                in Claude, choose <b>Add</b>, then <b>Add custom connector</b>.</li>
-                <li>Enter this URL and the name <b>jetdiff</b>, with <b>No sign-in</b>, then <b>Add</b>:
-                    <div class="land-agent">
-                        <p class="land-agent-line" id="land-mcp-url">${esc(mcpUrl())}</p>
-                        <button class="btn btn-small" id="land-mcp-copy">${icons.copy} Copy</button>
-                    </div></li>
+                <li>Open <a class="land-link" href="https://claude.ai/customize/connectors" target="_blank" rel="noopener">Customize → Connectors ${icons.external}</a>,
+                choose <b>Add</b>, then <b>Add custom connector</b>.</li>
+                <li>Enter the address and the name <b>jetdiff</b>, with <b>No sign-in</b>, then <b>Add</b>.</li>
                 <li>In a chat, turn jetdiff on under <b>+ → Connectors</b>, and ask: <i>“Open repalash/threepipe#193 in jetdiff”</i>.</li>
             </ol>
-            <p class="land-hint">On a Team or Enterprise plan, an Owner adds it in Organization settings → Connectors.</p>
         </section>
-        <a class="land-link" href="./claude">More about jetdiff in Claude: what you see, the review loop, limits</a>
+        <section><h3>In other apps</h3>
+            <p class="land-links">
+                <a class="land-link" href="./mcp-apps#chatgpt">ChatGPT</a>
+                <a class="land-link" href="./mcp-apps#vscode">VS Code (Copilot)</a>
+                <a class="land-link" href="./mcp-apps#cursor">Cursor</a>
+                <a class="land-link" href="./mcp-apps#goose">Goose</a>
+                <a class="land-link" href="./mcp-apps#codex">Codex</a>
+                <a class="land-link" href="./mcp-apps#link-only">Claude Code and other apps without views</a>
+            </p>
+        </section>
+        <a class="land-link" href="./mcp-apps">More: each app's steps, what you see, the review loop, limits</a>
     </div>`
 
 /** The sidebar's foot: who GitHub sees (IntelliJ's account at the foot of its Welcome screen), and the footer. */
@@ -765,7 +778,7 @@ function accountHtml() {
         <button type="button" class="land-link" id="land-token">${signedIn() ? 'Sign out or use a token…' : getToken() ? 'Change or remove the token…' : 'Or add a token…'}</button>
         <p class="land-foot">Your token stays in this browser and goes only to GitHub.
         Open source (MIT) on <a href="${REPO_URL}" target="_blank" rel="noopener">GitHub</a>.
-        <a href="./claude">In Claude</a> · <a href="./privacy">Privacy</a></p>`
+        <a href="./mcp-apps">In AI apps</a> · <a href="./privacy">Privacy</a></p>`
 }
 
 /**
@@ -777,7 +790,7 @@ function showLanding(error = null, retry = null) {
     $('#app').hidden = true
     const el = $('#landing')
     el.hidden = false
-    const asked = new URLSearchParams(location.search).get('tab')
+    const tabParam = new URLSearchParams(location.search).get('tab'), asked = tabParam === 'mcp' ? 'claude' : tabParam
     if (error) landTab = 'projects'
     else if (LAND_TABS.some(([id]) => id === asked)) landTab = asked
     const render = ++landRenders
