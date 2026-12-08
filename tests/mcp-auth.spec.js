@@ -314,7 +314,7 @@ test('signed in, the view opens a private repository through the server\'s GitHu
     const {app} = chat
     // the card lists the private repository's files, read through the server; Show the diff shows them
     await shown(chat, {open: false})
-    await expect(app.locator('.mv-card-file')).toHaveCount(4)
+    await expect(app.locator('.mv-card-file')).toHaveCount(5)
     await shown(chat)
     await expect(app.locator('#label')).toHaveText('repo')
     await expect(app.locator('.mv-tree .tr-file')).toHaveCount(5)

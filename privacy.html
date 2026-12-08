@@ -55,10 +55,9 @@
         no database: jetdiff's server stores nothing about you or your code.</p>
         <ul>
             <li>Your GitHub token, settings, edits and offline copies stay in your browser.</li>
-            <li>Code is read from GitHub by your browser, with your token. jetdiff's server is involved only when you sign
-            in, and, in Claude, when you have signed in on the connector.</li>
-            <li>jetdiff's server logs each request's method, path, status and duration, with no query and no IP address.
-            Cloudflare, which hosts jetdiff, counts page visits with its cookie-free Web Analytics.</li>
+            <li>Code is read from GitHub by your browser, with your token. jetdiff's server only exchanges Sign in with
+            GitHub's code for your token and checks what the Claude connector sends it; it keeps neither.</li>
+            <li>jetdiff's server logs each request's method, path, status and duration, with no query and no IP address.</li>
         </ul>
     </div>
 
@@ -121,18 +120,6 @@
         the view for them with its tools. Where Claude supports it, the view also tells Claude which file and line you
         are at and what you selected. None of this goes to jetdiff's server.</li>
     </ul>
-    <h3>Signing in on the connector</h3>
-    <p>If you sign in with GitHub on the connector (to open private repositories in the conversation):</p>
-    <ul>
-        <li>jetdiff shows what Claude asks for before you go on to GitHub. Only Claude's own apps can sign in.</li>
-        <li>Your GitHub tokens are sealed (encrypted with AES-256-GCM, under a key only jetdiff's server has) into the
-        token Claude keeps for the connector. jetdiff stores nothing.</li>
-        <li>The view reads GitHub through jetdiff's server, with your GitHub access: only reads, only GitHub's API, and only
-        the addresses the viewer needs. Claude's model never sees your GitHub access, and the server does not keep or log
-        what it reads.</li>
-        <li>To stop it, remove the connector in Claude, or revoke jetdiff in GitHub's Settings, Applications, Authorized
-        GitHub Apps.</li>
-    </ul>
     <p>What Claude does with your conversation is covered by <a href="https://www.anthropic.com/legal/privacy">Anthropic's
     privacy policy</a>.</p>
 
@@ -146,10 +133,10 @@
         address (such as <code>/owner/repo/pull/1</code>) is logged as <code>/(github link)</code>, so that no repository
         name is kept. Cloudflare's own request logs, which would hold full addresses, are turned off. The log is kept in
         Cloudflare for up to 7 days, and only jetdiff's maintainer can read it, to find faults.</li>
-        <li><strong>Analytics.</strong> Cloudflare Web Analytics counts visits to jetdiff.com's pages and how fast they
-        load. It uses no cookies and does not follow you across sites. Its script sends Cloudflare the page's address,
-        which can name the repository you opened, the referring page and your browser. It does not run in the view
-        inside Claude.</li>
+        <li><strong>Analytics, jetdiff.com's pages only.</strong> Cloudflare Web Analytics counts visits to jetdiff.com's
+        pages and how fast they load. It uses no cookies and does not follow you across sites. Its script sends Cloudflare
+        the page's address, which can name the repository you opened, the referring page and your browser. The connector's
+        view in Claude does not use it.</li>
         <li>No ads, no tracking cookies, and nothing sold or shared with anyone else.</li>
     </ul>
 

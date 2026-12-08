@@ -349,156 +349,67 @@ it lets Claude open any GitHub pull request, commit, compare, branch, folder, fi
 right in the conversation, or its own change before it commits it. Ask, for example, *"Open repalash/threepipe#193 in
 jetdiff"*, *"Show me this PR's diff"* with a link, or *"Show me your change in jetdiff before you push"*.
 
-**The review loop.** Claude opens its change in jetdiff (a patch, or whole files when they are small; a link when the
-change is on public GitHub). You review it there and edit the new side: type, take back a change with the arrows on the
-divider (or in the unified view's gutter), Undo. Then tap **Send to Claude** in the header, or just tell Claude in the
-chat: Claude reads your edits as a patch (`jetdiff_get_edits`), applies them, and commits and pushes with its own
-access. jetdiff saves and pushes nothing. If Claude changes more, it shows the follow-up in the same view
-(`jetdiff_update`), as a diff from what you have.
-
 **Add it to Claude** (any plan; on the Free plan, one custom connector):
 
 1. Open [Customize → Connectors](https://claude.ai/customize/connectors), choose **Add**, then **Add custom connector**.
-2. Enter the URL `https://jetdiff.com/mcp` (exactly so: Claude derives the origin it shows the app from the URL), and a
-   name, `jetdiff`. For how people sign in, choose **Sign in now** (or **OAuth**, with Claude's OAuth client) to open
-   private repositories too, or **No sign-in** for public ones only. **Add**, then **Connect** and sign in with GitHub
-   (see Sign in with GitHub below).
+2. Enter the URL `https://jetdiff.com/mcp` and a name, `jetdiff`, with **No sign-in**. **Add**.
 3. In a chat, turn jetdiff on under **+ → Connectors**, and ask Claude to open a link. Claude asks before it calls the
-   tool. The view's own tools (to read your edits, say) are offered only while it is open, and Claude may ask you to
-   allow them separately, the first time it uses one. **Always allow** holds across jetdiff's updates: the tool, its
-   view's address and the view's tools stay the same from one release to the next (since 0.9.0).
+   tool, and before it uses the view's own tools the first time; **Always allow** holds across jetdiff's updates.
 
-On a Team or Enterprise plan, an Owner adds it in **Organization settings → Connectors** (**Add**, then the custom
-connector, type **Web**), and members connect it from their own connectors.
+On a Team or Enterprise plan, an Owner adds it in **Organization settings → Connectors**, and members connect it from
+their own connectors.
 
-**What works.** Inline in the conversation, it is a card: the title, one line of details, the first four files with
-their added and removed lines (and how many more), and two actions, **Show the diff**, which goes full screen (or, in a
-chat with no full screen, shows the viewer in the card's place), and Open on jetdiff.com.
-The viewer is drawn from jetdiff's own code, with one bar above the code as an IDE has: what is open on the left, as jetdiff.com's title bar says it (the repository, the number and title, a pull
-request's state; the title alone for Claude's own change), and on the right the diff's tools, **Open on jetdiff.com**
-(the same place, at the file shown, in a browser tab; Claude asks to confirm the link) and **Full screen** (Claude's
-side panel or full screen); each file's header is one line. On a phone, the bar is two rows, and the title is in the
-files' drawer. On a touch screen every button and row is at least 44px. The view's secondary text, links and buttons
-are a little stronger than IntelliJ's colors, for WCAG AA contrast. Then the changed files, as a tree,
-and IntelliJ's side-by-side viewer with its curved connectors (or the unified view), highlighted as on the site, with
-Next and Previous Difference (F7 and Shift+F7, and pressed again at the last difference, into the next file),
-Previous and Next File, and Collapse Unchanged Fragments. A branch, a folder, a file or a repository shows its files
-(the Project tree) and each file on its own. It is in IntelliJ Dark or Light, as Claude is dark or light, and follows it.
-On a phone, full screen is as jetdiff on a phone: the files in a drawer, the unified view. The tool takes a GitHub link
-(`…/pull/123`, `…/commit/<sha>`, `…/compare/main...dev`, `…/tree/<branch>/<folder>`, `…/blob/<branch>/<file>#L10`, a
-repository), `owner/repo#123`, `owner/repo` or a jetdiff link; or the agent's own change, as `patch` (a unified diff,
-git's format: its hunks show at their lines, the lines it does not show folded) and/or `files` (`[{path, before?,
-after?}]`: no `before` is a new file, no `after` a deleted one), with a `title`; and optionally a `path` and a `line` to
-open a file at a line. The tool's description tells the model that what it sends costs output tokens: a link first, a
-patch for a big change, whole files only for small ones. A link the tool cannot read, or that GitHub does not show, says
-why, with Open on jetdiff.com. A host without MCP Apps (Claude Code, for one) gets the jetdiff link in the tool's
-answer; for the agent's own change it shows nothing, and the answer says so.
+**What you see.** In the conversation, a card: the title, one line of details, the changed files with their added and
+removed lines (up to five, or four and how many more), **Show the diff**, which opens the viewer full screen, and
+**Open on jetdiff.com**. Full screen is jetdiff's viewer: the changed files as a tree, IntelliJ's side-by-side diff with
+its curved connectors (or the unified view), Next and Previous Difference (F7, Shift+F7), Previous and Next File, and
+Collapse Unchanged Fragments, in IntelliJ Dark or Light as Claude is dark or light. A branch, folder, file or repository
+shows its files and each file on its own. On a phone: the files in a drawer and the unified view, with buttons of 44px.
 
-The new side is editable, in a pull request or a branch too: typing, the arrows that take a change back (Revert), and
-Undo (the toolbar's, or ⌘Z). The edits stay in the view while it is open. **Send to Claude** (Send to chat in another
-host) appears once you have edited: it sends Claude a message, such as *"I edited 2 files in jetdiff (+5 −2)"*, with
-the patch when the message stays under 8,000 characters, else pointing Claude to `jetdiff_get_edits`. Only your tap sends
-it. Where the host takes it, the view also tells Claude's model which file and line you are at and what you selected.
+The tool takes a GitHub link (`…/pull/123`, `…/commit/<sha>`, `…/compare/main...dev`, `…/tree/<branch>/<folder>`,
+`…/blob/<branch>/<file>#L10`, a file's edit, blame or raw page, a repository), `owner/repo#123`, `owner/repo` or a
+jetdiff link; or Claude's own change, as `patch` (a unified diff: its hunks show at their lines, the rest folded)
+and/or `files` (`[{path, before?, after?}]`), with a `title`, and a `path` and `line` to open a file at a line.
 
-While it is open, the view gives Claude four tools of its own (MCP Apps' app tools):
+**The review loop.** Claude opens its change in jetdiff. You review it and edit the new side: type, take back a change
+with its arrow, Undo. Then tap **Send to Claude**, or tell Claude in the chat: Claude reads your edits as a patch,
+applies them, and commits and pushes with its own access. If Claude changes more, it shows the follow-up in the same
+view, as a diff from what you have. jetdiff itself saves and pushes nothing.
+
+While it is open, the view gives Claude four tools:
 
 | Tool | What |
 | --- | --- |
-| `jetdiff_get_view` | what the view shows: its title and source, the files and their status, the file and line shown, the text you selected and its lines |
-| `jetdiff_get_edits` | your edits as a unified diff against what Claude gave (or GitHub's new side), ready for `git apply`; "No edits: …" for none; and which of Claude's changes you took back |
+| `jetdiff_get_view` | what the view shows: its title and source, the files and their status, the file and line shown, the text you selected |
+| `jetdiff_get_edits` | your edits as a unified diff, ready for `git apply`, and which of Claude's changes you took back; "No edits: …" for none |
 | `jetdiff_show` | a file at a line, with lines selected |
-| `jetdiff_update` | Claude's next version, as files or a patch applied to what you have: you see it as a diff from your text, your edits of those files taken in. It is refused while you have edits Claude has not read, unless Claude forces it. Not for a GitHub link |
-
-Their results are text, in parts of at most 100,000 characters.
+| `jetdiff_update` | Claude's next version, shown as a diff from your text; refused while you have edits Claude has not read |
 
 **Limits.**
 
-- No saving and no commits from the view: Claude commits your edits, or jetdiff.com does (where you edit a pull request
-  or a branch and commit). The edits live only while the view is open, and Undo goes back only as far as the file was
-  last opened (issues/open/mcp-undo-history.md). The Log and the Timeline, Search Everywhere, Go to Declaration and the
-  Markdown preview are on jetdiff.com, one click away (issues/open/mcp-view-more-of-jetdiff.md).
-- Without signing in, GitHub is read from your browser, signed out: public repositories only, and GitHub allows 60
-  requests an hour from your network (a pull request takes a few, and each file two). A private repository, or a
-  used-up limit, says so and opens on jetdiff.com, where you can sign in; or sign in on the connector (below). The
-  server returns only the link, so Claude does not see the code.
-- Full screen and the side panel are not offered everywhere; without them, the viewer opens in the card's place, at
-  most 600 pixels high. Where Claude's sandbox refuses web workers, the diff is
-  computed on the page itself, which a very large file can make wait for a moment.
-- A local folder does not open by itself in a chat, but Claude can pass its changed files or `git diff`
-  (issues/open/mcp-local-folders.md). A patch alone shows only the lines its hunks have: the lines it does not show
-  stay folded, unnumbered, and do not unfold; a selection across such a fold can still change them
-  (issues/open/mcp-patch-unknown-lines.md). The view draws
-  once Claude has finished writing the tool's input, not while it writes (issues/open/mcp-review-loop.md). The viewer is
-  no offline app inside Claude.
+- Public repositories only: the view reads GitHub from your device without signing in, and GitHub allows 60 requests an
+  hour from your network (a pull request takes a few, each file two). A private repository, or a used-up limit, says so
+  and opens on jetdiff.com, where you can sign in.
+- No saving or committing in the view: your edits live while it is open, and Claude commits them. The Log, the
+  Timeline, Search Everywhere, Go to Declaration and the Markdown preview are on jetdiff.com, one click away.
+- A local folder does not open by itself, but Claude can pass its changed files or `git diff`. A patch shows only its
+  hunks' lines; the rest stays folded.
+- Hosts without MCP Apps (Claude Code, for one) get the jetdiff link in the tool's answer.
 
-**Sign in with GitHub.** To open private repositories in the chat, choose **Sign in now** (or **OAuth**) when you add
-the connector at `https://jetdiff.com/mcp`, then **Connect**. jetdiff shows what Claude asks and what it will read;
-**Allow** takes you to GitHub to sign in to jetdiff's GitHub app, and back to Claude. Signing in is optional: without
-it, the connector works as before, with public repositories. Claude fixes a connector's sign-in settings when it is
-added, so a connector added before 0.7.0 (without sign-in) has to be removed and added again to sign in.
+**Privacy and security.** See the [privacy policy](https://jetdiff.com/privacy): jetdiff's server checks what Claude
+sends and stores nothing, and code is read from GitHub by your device, so it never passes through jetdiff's server or
+Claude's model. Claude runs the view in a sandbox of its own, which may load only jetdiff.com's files and reach only
+`api.github.com`; what Claude passes is shown as text, never as HTML. The view opens links only through Claude and sends
+Claude a message only when you tap Send.
 
-- **What jetdiff reads:** with your GitHub access, only what you open in its viewer (pull requests, commits, compares,
-  branches and files), from the repositories its GitHub app is installed on (install it on an organization or account
-  from its GitHub page, github.com/apps/jetdiff-com). It only reads. Claude keeps its own GitHub tools for reading and
-  pushing; it never sees what the viewer reads, nor your GitHub access: the view reads through a tool of the server's
-  that only the view may call (`jetdiff_github_read`, GET only, to `api.github.com` only, the paths the viewer reads
-  and no others, up to 10 MB an answer).
-- **What jetdiff keeps:** nothing. Your GitHub access is sealed (AES-256-GCM, under a key only jetdiff's server has)
-  into the token Claude holds for the connector; GitHub's access token lasts 8 hours, and Claude renews it with GitHub's
-  refresh token, sealed the same way.
-- **Revoke it** on GitHub: Settings, Applications, **Authorized GitHub Apps**, jetdiff-com, **Revoke**. The next read
-  fails and Claude asks you to connect again. Removing the connector in Claude drops Claude's token.
-- Only Claude's own apps may sign in (claude.ai, Desktop, mobile, Cowork, and Claude Code), by the client documents
-  claude.ai publishes.
-
-**Privacy and security.** What the connector sends and keeps: the [privacy policy](https://jetdiff.com/privacy). No page of jetdiff.com may be framed (`frame-ancestors 'none'`), and the view in the chat frames nothing:
-Claude runs it in a sandbox of its own origin for this server, under the Content Security Policy its resource asks
-for, which allows scripts, styles, fonts and images from jetdiff.com, connections to `api.github.com`, and nothing
-else. The site's files (the app's modules, styles and libraries) may be read by a page of any site (CORS, without
-credentials), as the view loads them from Claude's origin; they are the public files anyone can download. The view
-keeps nothing of yours and sends GitHub no token; it opens links only through Claude, sends Claude a message only when
-you tap Send, and answers its tools only to the chat. What Claude passes (files, a patch, a title) is shown as text, in
-the editors and with the page's text, never as HTML. The MCP server keeps nothing
-between requests and takes no credentials but its own sealed token, which it does not need (a token it did not seal,
-for another address, of another kind or expired gets a 401 that sends Claude to renew it). It answers pages of any https site with CORS (no
-credentials), and refuses a page served over plain http from elsewhere (how a DNS-rebinding page is served) and, on a
-local server, any page that is not local.
-
-**How it is made.** `https://jetdiff.com/mcp` is a stateless MCP server on the Worker (`worker/mcp.js`), Streamable HTTP
-with JSON answers, for both eras of the protocol (the `initialize` handshake up to 2025-11-25, and 2026-07-28's
-per-request metadata). Its one tool, `open_in_jetdiff`, is read-only and names its MCP App, a `ui://` page
-(`ui://jetdiff/viewer.html`, `mcp/app.html`) that the chat renders in its sandbox. The tool's definition, the page and
-the view's tools carry no version, so Claude's Always allow, which is tied to them, holds across releases. The agent's change reaches the page as the tool's input, which
-the chat passes to it; the server only checks it (at most 500,000 characters and 300 files: about the most a model
-writes in one call, and a few milliseconds of the Worker's CPU time to read and check) and answers what it holds, not
-the content again. Its metadata asks for jetdiff's origin in `resourceDomains` (the
-origin of the server it is read from, so a deployment at another host serves its own files) and `api.github.com` in
-`connectDomains`. The chat writes the page into a document of its own origin, so its URLs are absolute (the Worker
-writes the server's origin into it). The page is a small bootstrap that stays the same: it loads `mcp/boot.js` from
-the site, which the build writes the libraries' versioned paths into, and which adds the import map, the fonts and
-styles, and the shell, `mcp/shell.js` (with `mcp/shell.css`). The site's files are served with `Cache-Control:
-public, max-age=0, must-revalidate` and an ETag, so a page Claude has kept loads the current release. The shell speaks
-the MCP Apps protocol (the tool's result, the theme, the display mode and size, links), shows the outline while it loads
-and what went wrong, and loads the viewer, `js/mcp-app.js`, which draws with jetdiff's own modules (`github.js`,
-`tree.js`, `sbs.js`, `apply.js`, `editor.js`, the themes). Unified diffs, read and written, are `js/patch.js`'s (Myers'
-line diff, as git's); the view's tools are `js/mcp-tools.js`, which the page answers `tools/list` and `tools/call` from
-(it declares `tools: {listChanged: true}`; a link's view has no `jetdiff_update`). Monaco's worker, which a page may not start from another origin, starts
-from a blob of the page's own where the sandbox allows that; where it does not, Monaco runs the worker's code on the
-page.
-
-GitHub sign-in (`worker/oauth.js`) follows the MCP authorization spec: the Worker is the authorization server of the
-MCP server (`SIGN_IN_PATHS`: `/mcp`), chained to the GitHub App that Sign in with GitHub uses. The server has
-its protected resource metadata (RFC 9728) at `/.well-known/oauth-protected-resource/mcp`, the authorization server
-its metadata at `/.well-known/oauth-authorization-server` (Client ID Metadata Documents, public clients, PKCE S256, the
-issuer in every answer), and the flow runs at `/oauth/authorize` (the consent page), `/oauth/callback` (GitHub's
-redirect), `/oauth/token` and `/oauth/revoke`. Nothing is stored: every token (the consent form's request, GitHub's
-state, the code, the access and refresh tokens) is sealed with a key derived per kind from the Worker secret
-`MCP_TOKEN_KEY`, its audience in the authenticated data. The code holds GitHub's code and the refresh token GitHub's
-refresh token, which GitHub takes once.
-
-To try it locally, run the
-[ext-apps basic-host](https://github.com/modelcontextprotocol/ext-apps/tree/main/examples/basic-host) (on ports 8080
-and 8081) with `SERVERS='["http://127.0.0.1:3000/mcp"]'`, and `npm start`.
+**How it is made** (for contributors). `https://jetdiff.com/mcp` is a stateless MCP server on the Worker
+(`worker/mcp.js`, Streamable HTTP, both eras of the protocol). Its tool, `open_in_jetdiff`, names its MCP App,
+`ui://jetdiff/viewer.html` (`mcp/app.html`): a small bootstrap that loads `mcp/boot.js` and the shell, `mcp/shell.js`,
+from the site, which loads the viewer, `js/mcp-app.js`, built from jetdiff's own modules; the view's tools are
+`js/mcp-tools.js`, and unified diffs `js/patch.js`. The tool's definition, the page and the view's tools carry no
+version, as Claude ties Always allow to them. To try it locally, run the
+[ext-apps basic-host](https://github.com/modelcontextprotocol/ext-apps/tree/main/examples/basic-host) with
+`SERVERS='["http://127.0.0.1:3000/mcp"]'`, and `npm start`.
 
 ## Develop
 

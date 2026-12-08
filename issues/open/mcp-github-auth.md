@@ -70,3 +70,40 @@ A connector added before 0.7.0 keeps working without sign-in. To sign in, the us
   https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app,
   https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/refreshing-user-access-tokens,
   https://docs.github.com/en/rest/apps/oauth-applications
+
+## The docs to put back in the README when sign-in is on
+
+Removed from the README's In Claude section while sign-in is off in production (no MCP_TOKEN_KEY); also add a
+"Signing in on the connector" section to privacy.html then.
+
+**Sign in with GitHub.** To open private repositories in the chat, choose **Sign in now** (or **OAuth**) when you add
+the connector at `https://jetdiff.com/mcp`, then **Connect**. jetdiff shows what Claude asks and what it will read;
+**Allow** takes you to GitHub to sign in to jetdiff's GitHub app, and back to Claude. Signing in is optional: without
+it, the connector works as before, with public repositories. Claude fixes a connector's sign-in settings when it is
+added, so a connector added before 0.7.0 (without sign-in) has to be removed and added again to sign in.
+
+- **What jetdiff reads:** with your GitHub access, only what you open in its viewer (pull requests, commits, compares,
+  branches and files), from the repositories its GitHub app is installed on (install it on an organization or account
+  from its GitHub page, github.com/apps/jetdiff-com). It only reads. Claude keeps its own GitHub tools for reading and
+  pushing; it never sees what the viewer reads, nor your GitHub access: the view reads through a tool of the server's
+  that only the view may call (`jetdiff_github_read`, GET only, to `api.github.com` only, the paths the viewer reads
+  and no others, up to 10 MB an answer).
+- **What jetdiff keeps:** nothing. Your GitHub access is sealed (AES-256-GCM, under a key only jetdiff's server has)
+  into the token Claude holds for the connector; GitHub's access token lasts 8 hours, and Claude renews it with GitHub's
+  refresh token, sealed the same way.
+- **Revoke it** on GitHub: Settings, Applications, **Authorized GitHub Apps**, jetdiff-com, **Revoke**. The next read
+  fails and Claude asks you to connect again. Removing the connector in Claude drops Claude's token.
+- Only Claude's own apps may sign in (claude.ai, Desktop, mobile, Cowork, and Claude Code), by the client documents
+  claude.ai publishes.
+
+
+GitHub sign-in (`worker/oauth.js`) follows the MCP authorization spec: the Worker is the authorization server of the
+MCP server (`SIGN_IN_PATHS`: `/mcp`), chained to the GitHub App that Sign in with GitHub uses. The server has
+its protected resource metadata (RFC 9728) at `/.well-known/oauth-protected-resource/mcp`, the authorization server
+its metadata at `/.well-known/oauth-authorization-server` (Client ID Metadata Documents, public clients, PKCE S256, the
+issuer in every answer), and the flow runs at `/oauth/authorize` (the consent page), `/oauth/callback` (GitHub's
+redirect), `/oauth/token` and `/oauth/revoke`. Nothing is stored: every token (the consent form's request, GitHub's
+state, the code, the access and refresh tokens) is sealed with a key derived per kind from the Worker secret
+`MCP_TOKEN_KEY`, its audience in the authenticated data. The code holds GitHub's code and the refresh token GitHub's
+refresh token, which GitHub takes once.
+

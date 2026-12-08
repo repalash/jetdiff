@@ -23,9 +23,9 @@ test('a pull request shows in the chat itself, under the strictest policy (no fr
     await shown(chat, {open: false})
     await expect(app.locator('#mv')).toHaveAttribute('data-layout', 'card')
     await expect(app.locator('.mv-card-title')).toHaveText(TITLE)
-    // a few data points (the title, one line, four files and how many more) and two actions: Show the diff, Open on jetdiff.com
-    await expect(app.locator('.mv-card-file')).toHaveCount(4)
-    await expect(app.locator('.mv-card-more')).toHaveText('and 1 more file')
+    // a few data points (the title, one line, up to five files) and two actions: Show the diff, Open on jetdiff.com
+    await expect(app.locator('.mv-card-file')).toHaveCount(5)
+    await expect(app.locator('.mv-card-more')).toHaveCount(0)
     await expect(app.locator('#full')).toBeHidden()
     await expect(app.locator('#open')).toBeVisible()
     await expect(app.locator('.mv-card-open')).toBeVisible()
@@ -154,7 +154,7 @@ test('inline on a phone, a card: what the link opened and its files; Show the di
     await expect(app.locator('#title')).toBeHidden()
     await expect(app.locator('.mv-card-meta')).not.toContainText('#193')
     await expect(app.locator('.mv-card-meta')).toContainText('5 files changed')
-    await expect(app.locator('.mv-card-file')).toHaveCount(4)
+    await expect(app.locator('.mv-card-file')).toHaveCount(5)
     // as tall as the card, under the chat's cap; nothing wider than the phone
     const height = (await received(page, 'ui/notifications/size-changed')).at(-1).params.height
     expect(height).toBeLessThan(700)
@@ -260,4 +260,12 @@ test('while it loads, jetdiff\'s outline; a viewer that cannot load says so and 
     await third.route('**/mcp/boot.js', (route) => route.abort())
     const none = await openChat(third, {url: URL_193})
     await expect(none.app.locator('#boot')).toHaveText(/^jetdiff could not load here/)
+})
+
+test('a card of more than five files lists four and how many more', async ({page}) => {
+    const files = Array.from({length: 7}, (_, i) => ({path: `src/f${i}.js`, before: 'a\n', after: 'b\n'}))
+    const chat = await openChat(page, {title: 'Seven files', files})
+    await expect(chat.app.locator('#mv')).toHaveAttribute('data-layout', 'card', {timeout: 30000})
+    await expect(chat.app.locator('.mv-card-file')).toHaveCount(4)
+    await expect(chat.app.locator('.mv-card-more')).toHaveText('and 3 more files')
 })

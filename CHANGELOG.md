@@ -7,8 +7,8 @@ What changed in each version of jetdiff deployed to [jetdiff.com](https://jetdif
 
 - A privacy policy at [jetdiff.com/privacy](https://jetdiff.com/privacy): what stays in your browser, what goes to
   GitHub, what jetdiff's server logs, and what the connector in Claude sends. The start page's Learn tab links it.
-- jetdiff in Claude: on a touch screen every button and row is at least 44px; the card lists four files (and how many
-  more) and has two actions, Show the diff and Open on jetdiff.com; the secondary text, links and buttons are easier to
+- jetdiff in Claude: on a touch screen every button and row is at least 44px; the card lists up to five files (or four
+  and how many more) and has two actions, Show the diff and Open on jetdiff.com; the secondary text, links and buttons are easier to
   read (WCAG AA contrast), in the dark and the light theme.
 
 ## 0.10.0 — 2026-12-08

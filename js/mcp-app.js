@@ -33,8 +33,9 @@ const isFileKey = (e) => (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !e
 const THEMES = {dark: 'intellij-dark', light: 'intellij-light'}
 // Monaco's time for one diff (past it, a coarser diff), and how much longer before there is no answer at all
 const DIFF_TIME = 20000, DIFF_GRACE = 10000
-// the files a card lists before "and n more": a card shows a few data points (MCP Apps' guidelines)
-const CARD_FILES = 4
+// the files a card lists (MCP Apps' guidelines: a card shows a few data points); past that, 4 and "and n more", as a row
+// for one more file would take the room of the file itself
+const CARD_FILES = 5
 const STATE_LABELS = {open: 'Open', draft: 'Draft', merged: 'Merged', closed: 'Closed'}
 // what the arrows into the new side say: it takes back the agent's or the commit's change
 const APPLY_TITLES = {R: 'Revert', L: 'Accept'}
@@ -415,11 +416,12 @@ class Viewer {
         $('.mv-card-meta').innerHTML = `${what ? `<span>${what}</span>` : ''}<span>${files}</span>${counted && !this.project ? `<span>${stat({additions: adds, deletions: dels})}</span>` : ''}`
         // the file the link names first, then the tree's order
         const shown = this.askedFile ? [this.order.find((f) => f.path === this.askedFile), ...this.order.filter((f) => f.path !== this.askedFile)] : this.order
-        const rows = shown.slice(0, CARD_FILES).map((f) => `
+        const listed = shown.length > CARD_FILES ? CARD_FILES - 1 : shown.length
+        const rows = shown.slice(0, listed).map((f) => `
             <button type="button" class="mv-card-file st-${esc(f.status || 'none')}" data-file="${esc(f.path)}" title="${esc(f.path)}">
                 ${fileIcon(f.path)}<span class="mv-name">${esc(baseName(f.path))}</span><span class="mv-dir">${esc(dirName(f.path))}</span>${this.project ? '' : stat(f)}
             </button>`)
-        const more = shown.length - CARD_FILES
+        const more = shown.length - listed
         if (more > 0) rows.push(`<button type="button" class="mv-card-more">and ${plural(more, 'more file')}</button>`)
         $('.mv-card-files').innerHTML = rows.join('') || '<div class="mv-card-empty">No files</div>'
         $('.mv-card-open').lastElementChild.textContent = this.project ? 'Show the files' : 'Show the diff'
