@@ -107,6 +107,9 @@ const store = {
 }
 
 const mobileQuery = window.matchMedia('(max-width: 760px)')
+// Markdown files as IntelliJ's Editor only, Editor and Preview, Preview only: the code, the code and its preview, the preview
+const MD_MODES = ['code', 'split', 'preview']
+const oneOf = (v, values, def) => (values.includes(v) ? v : def)
 // a step to a difference focuses its editor, so the keys go on from there; not on a touch screen, where it could bring up
 // the keyboard
 const stepFocusQuery = window.matchMedia('(hover: hover)')
@@ -119,11 +122,14 @@ const settings = {
     highlight: store.get('highlight', 'words'), // 'words' | 'lines' | 'none'
     collapseUnchanged: store.get('collapseUnchanged', false),
     wordWrap: store.get('wordWrap', false),
-    mdPreview: store.get('mdPreview', true),
+    mdMode: oneOf(store.get('mdMode', 'preview'), MD_MODES, 'preview'), // how Markdown files show (MD_MODES)
     fontSize: store.get('fontSize', null),
     keymap: store.get('keymap', DEFAULT_KEYMAP), // the editors' keys: 'jetbrains' | 'vscode' (keymap.js)
 }
-const viewMode = () => settings.view || (mobileQuery.matches ? 'unified' : 'sbs')
+/** The viewer chosen: the toolbar's, the gear menu's. */
+const chosenView = () => settings.view || (mobileQuery.matches ? 'unified' : 'sbs')
+// Code and Preview shows the code in one column: the unified view
+const viewMode = () => (state.mdSplit ? 'unified' : chosenView())
 /** 'sbs': the IDE-style side-by-side viewer; 'monaco': Monaco's diff editor (unified, or aligned side-by-side). */
 const renderer = () => viewMode() === 'sbs' && !settings.align ? 'sbs' : 'monaco'
 // an added or deleted file is the side-by-side viewer's one editor in either view: Monaco's diff of it against an empty
@@ -1010,6 +1016,8 @@ const state = {
     notes: [], // what the change set shown leaves out or could not read (changeSetNotices)
     mdHeld: false, // the open file is Markdown too long to preview, shown as code
     mdShown: new Set(), // the long Markdown files Preview was asked to show anyway
+    mdSplit: false, // the open Markdown file shows as Code and Preview: the code in one column, its preview beside it
+    mdSide: null, // that preview (showMdSide)
     codeFor: null, // the file just made here (New File), which opens as code to type in, whatever Preview says
     vsHead: false, // files opened from the commit panel: an edited file of a pull request shows your changes (openFileAt)
     shownVsHead: false, // the file shown is shown so
@@ -1552,10 +1560,11 @@ function buildShell() {
                     <label class="viewed-toggle" title="Mark the file as viewed (V)"><input type="checkbox" id="chk-viewed"><span>Viewed</span></label>
                     <span class="diff-count" id="diff-count"></span>
                     <div class="seg seg-md" id="seg-md" hidden>
-                        <button class="tb-btn tb-text" id="btn-md-preview" title="Show the Markdown rendered">${icons.eye}<span>Preview</span></button>
-                        <button class="tb-btn tb-text" id="btn-md-code" title="Show the Markdown code">${icons.code}<span>Code</span></button>
+                        <button class="tb-btn" id="btn-md-code" title="Code">${icons.mdCode}</button>
+                        <button class="tb-btn" id="btn-md-split" title="Code and Preview">${icons.mdSplit}</button>
+                        <button class="tb-btn" id="btn-md-preview" title="Preview">${icons.mdPreview}</button>
                     </div>
-                    <div class="seg">
+                    <div class="seg" id="seg-view">
                         <button class="tb-btn" id="btn-sbs" title="Side-by-side viewer">${icons.sideBySide}</button>
                         <button class="tb-btn" id="btn-unified" title="Unified viewer">${icons.unified}</button>
                     </div>
@@ -1571,6 +1580,8 @@ function buildShell() {
                     <div class="view view-md" id="view-md"></div>
                     <div class="view" id="view-file"></div>
                     <div class="view view-msg" id="view-msg"></div>
+                    <div class="md-split-div" id="md-split-div" title="Drag to resize; double-click for half and half"></div>
+                    <div class="md-side" id="md-side"></div>
                     <div class="loading-bar" id="loading-bar"></div>
                 </div>
             </section>
@@ -1675,18 +1686,15 @@ function buildShell() {
         if (p) { setTab('changes'); selectFile(p.dataset.path) }
     }
     // a link to another file of a folder, in its Markdown
-    $('#view-md').addEventListener('click', (e) => {
+    for (const id of ['#view-md', '#md-side']) $(id).addEventListener('click', (e) => {
         const a = e.target.closest('a[data-local]')
         if (!a) return
         e.preventDefault()
         selectFile(a.dataset.local)
     })
-    $('#btn-md-preview').onclick = () => {
-        if (state.mdHeld) { state.mdShown.add(currentFile().path); return reopenFile(true) }
-        if (state.mdFailed) { state.mdFailed = false; if (settings.mdPreview) return reopenFile(true) }
-        if (!settings.mdPreview) toggleMdPreview()
-    }
-    $('#btn-md-code').onclick = () => settings.mdPreview && toggleMdPreview()
+    for (const mode of MD_MODES) $(`#btn-md-${mode}`).onclick = () => setMdMode(mode)
+    $('#md-side').addEventListener('click', (e) => mdSideClick(e))
+    setupMdSplit()
     $('#side-title').onclick = (e) => state.sidePanel !== 'prs' && commitMenu(e.currentTarget)
     $('#chk-viewed').onchange = (e) => toggleViewed(currentFile(), e.target.checked)
     $('#btn-drawer').onclick = openDrawer
@@ -1706,27 +1714,55 @@ function buildShell() {
     window.addEventListener('wheel', disarmStep, {capture: true, passive: true})
     window.addEventListener('resize', disarmStep)
     mobileQuery.addEventListener('change', () => {
-        if (!settings.view) applyView()
+        // a phone has no Code and Preview: Preview there
+        if (!settings.view || (settings.mdMode === 'split' && isMarkdown(currentFile()?.path || ''))) applyView()
         applyFont()
+    })
+}
+
+/** Drags splitter `sp`: `begin()` gives {move(dx), end()}, dx the pointer's way from where it went down. */
+function onDrag(sp, begin) {
+    sp.addEventListener('pointerdown', (e) => {
+        sp.setPointerCapture(e.pointerId)
+        const {move, end} = begin()
+        const mv = (ev) => move(ev.clientX - e.clientX)
+        const up = () => {
+            sp.removeEventListener('pointermove', mv)
+            sp.removeEventListener('pointerup', up)
+            end?.()
+        }
+        sp.addEventListener('pointermove', mv)
+        sp.addEventListener('pointerup', up)
     })
 }
 
 function setupSplitter() {
     const side = $('#side')
     side.style.width = store.get('sideWidth', 300) + 'px'
-    const sp = $('#splitter')
-    sp.addEventListener('pointerdown', (e) => {
-        sp.setPointerCapture(e.pointerId)
-        const startX = e.clientX, startW = side.offsetWidth
-        const move = (ev) => { side.style.width = Math.max(180, Math.min(700, startW + ev.clientX - startX)) + 'px' }
-        const up = () => {
-            sp.removeEventListener('pointermove', move)
-            sp.removeEventListener('pointerup', up)
-            store.set('sideWidth', side.offsetWidth)
+    onDrag($('#splitter'), () => {
+        const startW = side.offsetWidth
+        return {
+            move: (dx) => { side.style.width = Math.max(180, Math.min(700, startW + dx)) + 'px' },
+            end: () => store.set('sideWidth', side.offsetWidth),
         }
-        sp.addEventListener('pointermove', move)
-        sp.addEventListener('pointerup', up)
     })
+}
+
+// Code and Preview's divider, at half by default, as IntelliJ's; not kept past the page
+let mdSplitAt = 0.5
+const setMdSplit = (at) => {
+    mdSplitAt = Math.max(0.2, Math.min(0.8, at))
+    $('#viewer').style.setProperty('--md-split', String(mdSplitAt))
+}
+
+function setupMdSplit() {
+    const div = $('#md-split-div')
+    setMdSplit(mdSplitAt)
+    onDrag(div, () => {
+        const start = mdSplitAt, w = $('#viewer').clientWidth
+        return {move: (dx) => setMdSplit(start + dx / w)}
+    })
+    div.addEventListener('dblclick', () => setMdSplit(0.5))
 }
 
 /** The Commit tool window shows (its Commit or Shelf tab), as in the IDE. */
@@ -2072,8 +2108,8 @@ function settingsMenu(anchor) {
     const hl = option('highlight', {lines: 'Lines', words: 'Words', none: 'None'})
     const toggle = (k, label, disabled = false) => ({label, checked: settings[k], disabled, action: () => changeSetting(k)})
     openMenu(anchor, [
-        {label: 'Side-by-Side Viewer', checked: viewMode() === 'sbs', action: () => setView('sbs')},
-        {label: 'Unified Viewer', checked: viewMode() === 'unified', action: () => setView('unified')},
+        {label: 'Side-by-Side Viewer', checked: chosenView() === 'sbs', action: () => setView('sbs')},
+        {label: 'Unified Viewer', checked: chosenView() === 'unified', action: () => setView('unified')},
         '-',
         toggle('align', 'Align Changes In Side-by-Side Diff'),
         toggle('syncScroll', 'Synchronize Scrolling', renderer() !== 'sbs'),
@@ -2086,7 +2122,9 @@ function settingsMenu(anchor) {
         '-',
         toggle('collapseUnchanged', 'Collapse Unchanged Fragments'),
         toggle('wordWrap', 'Soft-Wrap', renderer() !== 'monaco'),
-        {label: 'Markdown Files as Preview', checked: settings.mdPreview, action: toggleMdPreview},
+        '-',
+        {html: 'Markdown Files'},
+        ...mdModes().map(([mode, label]) => ({label, checked: settings.mdMode === mode, action: () => setMdMode(mode)})),
         '-',
         ...openOnGitHubItems(),
     ], {align: 'right'})
@@ -2505,6 +2543,7 @@ async function openFileAt(i, push = true, keepScroll = false, land = 0) {
     state.tooLarge = false
     state.fileFailed = false
     state.mdHeld = false
+    endMdSplit()
     applyEditable()
     updateToolbar()
     setLoading(true)
@@ -2597,18 +2636,18 @@ async function openFileAt(i, push = true, keepScroll = false, land = 0) {
     }
     if (state.editableFile) modified.onDidChangeContent(() => onEdited(sf, 'R', original, modified, id))
     // a long Markdown file opens as code: Preview shows it (and keeps it shown until the next change set)
-    state.mdHeld = mdPreviewOn(f) && !state.mdShown.has(f.path) && Math.max(original.getLineCount(), modified.getLineCount()) > MD_PREVIEW_LINES
+    const mode = mdModeOf(f)
+    state.mdHeld = mode !== 'code' && !state.mdShown.has(f.path) && Math.max(original.getLineCount(), modified.getLineCount()) > MD_PREVIEW_LINES
     if (state.mdHeld) labels.right += `<span class="tag tag-note md-long" title="Its preview takes long to show: Preview shows it">too long to preview</span>`
-    const preview = mdPreviewOn(f) && !state.mdHeld
+    const preview = mode === 'preview' && !state.mdHeld
+    state.mdSplit = mode === 'split' && !state.mdHeld
     // the unified view draws the deleted lines once, with the original's tokens as they are then (Monaco 0.52 means to
     // draw them again once it has tokenized the original, but misses it: issues/open/unified-deleted-lines-colors.md),
     // so a small original with deletions is tokenized up front. Monaco tokenizes the rest as it is shown: a big file's
     // deleted lines show without colors, as tokenizing 19,000 lines up front froze a phone for 40 s.
     if (!preview && !sbsFor(sf) && uniInline() && sf.deletions !== 0 && original.getLineCount() <= TOKENIZE_UP_FRONT)
         original.tokenization.forceTokenization(original.getLineCount())
-    $('#seg-md').hidden = !isMarkdown(f.path)
-    $('#btn-md-preview').classList.toggle('on', preview)
-    $('#btn-md-code').classList.toggle('on', !preview)
+    renderMdSeg(f, state.mdHeld ? 'code' : mode)
     const stale = () => id !== state.fileLoadId
     try {
         if (preview) {
@@ -2649,6 +2688,7 @@ async function openFileAt(i, push = true, keepScroll = false, land = 0) {
     } finally {
         old.forEach((m) => setTimeout(() => { dropRoot(monaco, m.uri); m.dispose() }, 0))
     }
+    if (state.mdSplit) showMdSide(sf, original, modified, id)
     setLoading(false)
     applyEditable()
     updateToolbar()
@@ -2682,15 +2722,12 @@ async function showBranchFile(f, c, id, keepScroll, roTag) {
     state.shelfModels = null
     try {
         state.plain = true
-        $('#seg-md').hidden = !isMarkdown(f.path)
-        if (mdPreviewOn(f)) {
-            $('#btn-md-preview').classList.add('on')
-            $('#btn-md-code').classList.remove('on')
+        const mode = mdModeOf(f)
+        renderMdSeg(f, mode)
+        if (mode === 'preview') {
             if (state.unified) setDiffModels(state.unified, null)
             await showMarkdownPreview(f, '', c.text, [], {right: head.replace('sbs-head-left', 'mdp-file')}, id, keepScroll, 0, true)
         } else {
-            $('#btn-md-preview').classList.remove('on')
-            $('#btn-md-code').classList.add('on')
             const monLang = await ensureLanguage(monaco, lang)
             if (id !== state.fileLoadId) return
             const ed = ensureFileEditor()
@@ -2710,8 +2747,10 @@ async function showBranchFile(f, c, id, keepScroll, roTag) {
             if (before) { dropRoot(monaco, before.uri); before.dispose() }
             state.outside = {path: f.path, side: 'head', ref: cs.headSha, lang}
             $('#file-head').innerHTML = head
+            state.mdSplit = mode === 'split'
             showView('file')
             ed.setScrollTop(top)
+            if (state.mdSplit) showMdSide(f, null, model, id)
         }
     } finally {
         old.forEach((m) => setTimeout(() => { dropRoot(monaco, m.uri); m.dispose() }, 0))
@@ -2726,13 +2765,37 @@ function isMarkdown(path) {
     return /\.(md|markdown|mdx)$/i.test(path)
 }
 
-// files are edited as they show: Markdown shows as set (Code to edit it), but for a file just made here
-function mdPreviewOn(f) {
-    return isMarkdown(f.path) && settings.mdPreview && !state.mdFailed && state.codeFor !== f.path
+/**
+ * How file `f` shows, of MD_MODES: Markdown as set; files are edited as they show, so a file just made here (New File)
+ * shows its code, not its preview alone. A phone has no room for Code and Preview: Preview there.
+ */
+function mdModeOf(f) {
+    if (!isMarkdown(f.path) || state.mdFailed) return 'code'
+    const mode = settings.mdMode === 'split' && mobileQuery.matches ? 'preview' : settings.mdMode
+    return mode === 'preview' && state.codeFor === f.path ? 'code' : mode
 }
 
-function toggleMdPreview() {
-    setSetting('mdPreview', !settings.mdPreview)
+const MD_ICONS = {code: icons.mdCode, split: icons.mdSplit, preview: icons.mdPreview}
+
+/** The modes offered, [mode, label]: Code and Preview not on a phone. */
+const mdModes = () => [['code', 'Code'], ['split', 'Code and Preview'], ['preview', 'Preview']].filter(([m]) => m !== 'split' || !mobileQuery.matches)
+
+/** The toolbar's Markdown buttons: shown for a Markdown file, `shown` the mode it shows in. */
+function renderMdSeg(f, shown) {
+    $('#seg-md').hidden = !isMarkdown(f.path)
+    for (const m of MD_MODES) $(`#btn-md-${m}`).classList.toggle('on', m === shown)
+    $('#btn-md-split').hidden = mobileQuery.matches
+}
+
+/** Shows Markdown files as `mode`; asked for, a long file's preview shows, and one that failed is tried again. */
+function setMdMode(mode) {
+    const f = currentFile()
+    if (f && mode !== 'code') {
+        if (state.mdHeld) state.mdShown.add(f.path)
+        if (mode === 'preview' && state.codeFor === f.path) state.codeFor = null
+    }
+    state.mdFailed = false
+    setSetting('mdMode', mode)
     reopenFile(true)
 }
 
@@ -2748,6 +2811,25 @@ function changedLines(lineChanges) {
 }
 
 const sourceBlocks = (el) => [...el.querySelectorAll('[data-sl]')].map((e) => ({e, sl: +e.dataset.sl, el: +e.dataset.el}))
+
+/** renderMarkdown's classify: a block of changed lines `mod` is changed, of `other` gets `cls`; `map` gives the source line of each rendered line. */
+const classifyBlocks = (mod, other, cls, map) => (a, b) => {
+    let r = ''
+    for (let i = a; i < b; i++) {
+        const l = map[i]
+        if (!l) continue
+        if (mod.has(l)) return 'md-mod'
+        if (other.has(l)) r = cls
+    }
+    return r
+}
+
+/** Where the relative images and links of `f`'s Markdown go: its folder's files, or GitHub's at its side's commit. */
+function mdResolvers(f, old) {
+    const {cs, target: t} = state
+    const ref = old ? cs.baseSha : cs.headSha, path = old ? f.prevPath || f.path : f.path
+    return isLocal(cs) ? localResolvers(ref, path) : repoResolvers(t.owner, t.repo, ref, path)
+}
 
 // the object URLs of a folder's images in the Markdown preview: revoked when the next preview shows
 const mdUrls = []
@@ -2790,19 +2872,8 @@ async function localMarkdown(root) {
 
 /** False when the preview could not show (it then falls back to the code). `plain`: one version, rendered as it is. */
 async function showMarkdownPreview(f, oldText, newText, lineChanges, labels, id, keepScroll, land, plain = false) {
-    const {cs, target: t} = state
+    const {cs} = state
     const L = changedLines(lineChanges)
-    // `map` gives the source line of each rendered line
-    const classify = (mod, other, cls, map) => (a, b) => {
-        let r = ''
-        for (let i = a; i < b; i++) {
-            const l = map[i]
-            if (!l) continue
-            if (mod.has(l)) return 'md-mod'
-            if (other.has(l)) r = cls
-        }
-        return r
-    }
     const sides = plain ? ['new'] : f.status === 'removed' ? ['old'] : f.status !== 'added' && viewMode() === 'sbs' ? ['old', 'new'] : ['new']
     // a renamed, copied or changed file has removed text too
     const both = !plain && f.status !== 'added' && f.status !== 'removed'
@@ -2817,9 +2888,8 @@ async function showMarkdownPreview(f, oldText, newText, lineChanges, labels, id,
             return renderMarkdown(src.text, {
                 marks: !whole,
                 map: src.map,
-                classify: whole ? null : old ? classify(L.modOld, L.del, 'md-del', src.map) : classify(L.mod, L.ins, 'md-ins', src.map),
-                ...(isLocal(cs) ? localResolvers(old ? cs.baseSha : cs.headSha, old ? f.prevPath || f.path : f.path)
-                    : old ? repoResolvers(t.owner, t.repo, cs.baseSha, f.prevPath || f.path) : repoResolvers(t.owner, t.repo, cs.headSha, f.path)),
+                classify: whole ? null : old ? classifyBlocks(L.modOld, L.del, 'md-del', src.map) : classifyBlocks(L.mod, L.ins, 'md-ins', src.map),
+                ...mdResolvers(f, old),
             })
         })])
     } catch (e) {
@@ -2851,7 +2921,7 @@ async function showMarkdownPreview(f, oldText, newText, lineChanges, labels, id,
     view.replaceChildren(tpl.content)
     for (const u of mdUrls.splice(0, Infinity, ...urls)) URL.revokeObjectURL(u)
     showView('md')
-    $('.md-hidden', view)?.addEventListener('click', () => settings.mdPreview && toggleMdPreview())
+    $('.md-hidden', view)?.addEventListener('click', () => setMdMode('code'))
     const main = $('.mdp-pane:last-child .mdp-body', view)
     state.mdMarks = plain ? [] : mdStops(main, lineChanges, f)
     state.mdCur = -1
@@ -2988,6 +3058,130 @@ function markCurrent(i, smooth = true) {
         box.scrollTo({top, behavior: smooth ? 'smooth' : 'auto'})
     }
     updateToolbar()
+}
+
+// Code and Preview, as IntelliJ's Editor and Preview: the code in one column (a changed file in the unified view, a
+// branch's or a folder's file in its editor), the new version rendered beside it as one types, following the code's top line
+
+function endMdSplit() {
+    state.mdSplit = false
+    const s = state.mdSide
+    if (!s) return
+    clearTimeout(s.timer)
+    for (const d of s.subs) d.dispose()
+    s.observer?.disconnect()
+    state.mdSide = null
+}
+
+/**
+ * The preview beside the code of `f`: `modified` its text (`original` the text it is compared with, none for a file on
+ * its own), shown in the editor the code view just showed.
+ */
+function showMdSide(f, original, modified, id) {
+    endMdSplit()
+    state.mdSplit = true
+    const removed = f.status === 'removed'
+    const ed = isShown('unified') ? state.unified.getModifiedEditor() : isShown('sbs') ? (removed ? state.sbs.left : state.sbs.right) : state.fileEd
+    const s = state.mdSide = {f, original, model: removed ? original : modified, ed, id, gen: 0, timer: 0, subs: [], observer: null}
+    const pane = $('#md-side')
+    if (pane.dataset.path !== f.path) {
+        pane.dataset.path = f.path
+        pane.innerHTML = '<div class="mdp-head"></div><div class="mdp-body"><article class="md"></article></div>'
+    }
+    s.subs.push(s.model.onDidChangeContent(() => {
+        clearTimeout(s.timer)
+        s.timer = setTimeout(() => renderMdSide(s, true), 300)
+    }))
+    s.subs.push(ed.onDidScrollChange((e) => { if (e.scrollTopChanged) syncMdSide(s) }))
+    renderMdSide(s, false)
+}
+
+/** Renders the side preview of `s` (state.mdSide); `keep`: where it is scrolled, else at the code's top line. */
+async function renderMdSide(s, keep) {
+    const gen = ++s.gen
+    const stale = () => state.mdSide !== s || gen !== s.gen || s.model.isDisposed() || s.id !== state.fileLoadId
+    const {f, original, model} = s
+    const whole = !original || f.status === 'added' || f.status === 'removed'
+    let html, urls = []
+    try {
+        const changes = whole ? null : await fileChanges(f, original, model, stale).catch((e) => { if (e instanceof DiffTooLarge) return null; throw e })
+        if (stale()) return
+        const text = model.getValue()
+        const src = changes ? richSource(original.getValue(), text, changes, 'new') : {text, map: null}
+        const L = changes && changedLines(changes)
+        html = await renderMarkdown(src.text, {marks: !!changes, map: src.map, classify: changes && classifyBlocks(L.mod, L.ins, 'md-ins', src.map), ...mdResolvers(f, f.status === 'removed')})
+    } catch (e) {
+        console.error(e)
+        if (stale()) return
+        toast(`The Markdown preview could not load (${e.message}); showing the code`, 'error')
+        state.mdFailed = true
+        return reopenFile(true)
+    }
+    if (stale()) return
+    const tpl = document.createElement('template')
+    tpl.innerHTML = html
+    if (isLocal(state.cs)) urls = await localMarkdown(tpl.content)
+    if (stale()) return urls.forEach((u) => URL.revokeObjectURL(u))
+    const pane = $('#md-side'), body = $('.mdp-body', pane), top = body.scrollTop
+    $('.mdp-head', pane).innerHTML = '<span>Preview</span>' + (whole ? '' : '<span class="mdp-legend" title="Blocks: a tint. Words: highlighted inside the text."><i class="lg-ins"></i>added <i class="lg-mod"></i>changed</span>')
+    $('.md', pane).replaceChildren(tpl.content)
+    for (const u of mdSideUrls.splice(0, Infinity, ...urls)) URL.revokeObjectURL(u)
+    if (keep) body.scrollTop = top
+    else syncMdSide(s)
+    if (!s.observer) {
+        // a new width wraps the text anew, and images and highlighted code change the heights: the code's line again
+        s.observer = new ResizeObserver(() => syncMdSide(s))
+        s.observer.observe(body)
+    }
+    highlightBlocks(pane)
+}
+
+// the object URLs of a folder's images in the side preview: revoked when it renders again
+const mdSideUrls = []
+
+/** Scrolls the side preview to the code's top line: the block rendered from it, as far into it as the line is. */
+function syncMdSide(s) {
+    if (state.mdSide !== s || !s.ed.getModel()) return
+    const ed = s.ed, top = ed.getScrollTop(), n = ed.getModel().getLineCount()
+    let lo = 1, hi = n
+    while (lo < hi) {
+        const mid = (lo + hi + 1) >> 1
+        if (ed.getTopForLineNumber(mid, true) <= top) lo = mid
+        else hi = mid - 1
+    }
+    const t0 = ed.getTopForLineNumber(lo), t1 = lo < n ? ed.getTopForLineNumber(lo + 1, true) : t0 + lineHeight()
+    const line = lo + Math.max(0, Math.min(1, (top - t0) / Math.max(1, t1 - t0)))
+    const body = $('#md-side .mdp-body')
+    body.scrollTop = top < 1 ? 0 : previewY(body, line) - parseFloat(getComputedStyle(body).paddingTop)
+}
+
+/** The y, in `body`'s content, of source line `line` (1-based, fractional): in the block rendered from it, else between the blocks around it. */
+function previewY(body, line) {
+    const base = body.getBoundingClientRect().top - body.scrollTop
+    let inside = null, before = null, after = null
+    for (const b of sourceBlocks(body)) {
+        if (b.sl <= line && line < b.el + 1) { if (!inside || b.el - b.sl <= inside.el - inside.sl) inside = b }
+        else if (b.el + 1 <= line) { if (!before || b.el >= before.el) before = b }
+        else if (!after || b.sl < after.sl) after = b
+    }
+    if (inside) {
+        const r = inside.e.getBoundingClientRect()
+        return r.top - base + (line - inside.sl) / (inside.el + 1 - inside.sl) * r.height
+    }
+    const y0 = before ? before.e.getBoundingClientRect().bottom - base : 0, l0 = before ? before.el + 1 : 1
+    if (!after) return y0
+    const y1 = after.e.getBoundingClientRect().top - base
+    return after.sl > l0 ? y0 + (line - l0) / (after.sl - l0) * (y1 - y0) : y1
+}
+
+/** A click in the side preview puts the caret at the start of the block clicked, in the code. */
+function mdSideClick(e) {
+    const s = state.mdSide, b = e.target.closest('[data-sl]')
+    if (!s || !b || e.target.closest('a, input') || getSelection().toString() || !s.ed.getModel()) return
+    const lineNumber = Math.min(+b.dataset.sl, s.ed.getModel().getLineCount())
+    s.ed.setPosition({lineNumber, column: 1})
+    s.ed.revealLineInCenterIfOutsideViewport(lineNumber)
+    s.ed.focus()
 }
 
 const reviewCount = (reviews) => reviews.filter((r) => r.state !== 'PENDING').length
@@ -4087,6 +4281,7 @@ async function showShelved(sel) {
     const s = shelfOf(shelfKey()).find((x) => x.id === sel.id), f = s?.files.find((x) => x.path === sel.path)
     if (!f || !state.cs) return
     const id = ++state.fileLoadId
+    endMdSplit()
     disarmStep()
     setLoading(true)
     const head = shelfHead()
@@ -5539,6 +5734,7 @@ let outsideId = 0
 /** Shows a file outside the changes on its own, read-only, at the location. */
 async function showOutside(loc) {
     const id = ++state.fileLoadId
+    endMdSplit()
     state.shelfShown = null
     state.plain = false
     const monaco = state.monaco
@@ -5602,8 +5798,10 @@ function setView(mode) {
 }
 
 function renderViewButtons() {
-    $('#btn-sbs').classList.toggle('on', viewMode() === 'sbs')
-    $('#btn-unified').classList.toggle('on', viewMode() === 'unified')
+    $('#btn-sbs').classList.toggle('on', chosenView() === 'sbs')
+    $('#btn-unified').classList.toggle('on', chosenView() === 'unified')
+    // Code and Preview's code is one column, whichever is chosen
+    $('#seg-view').hidden = state.mdSplit
     // IntelliJ's toggle over the diff, on the code views
     const fold = $('#btn-collapse-unchanged')
     fold.classList.toggle('on', settings.collapseUnchanged)
@@ -5621,6 +5819,7 @@ function showView(which) {
     // hidden editor would lose the keys typed meanwhile
     const keep = state.plainSwitch ? 'file' : null
     for (const v of ['sbs', 'unified', 'md', 'msg', 'file']) $('#view-' + v).classList.toggle('active', v === which || v === keep)
+    $('#viewer').classList.toggle('md-split', state.mdSplit && which !== 'md' && which !== 'msg')
     // a file on its own (but a branch's), or a shelved one: not a changed file to mark viewed or edit
     $('#toolbar').classList.toggle('outside', (which === 'file' && !state.plain) || !!state.shelfShown)
     renderViewButtons()
@@ -5663,7 +5862,7 @@ function diffInfo() {
         const n = state.mdMarks?.length || 0
         return {count: n, prev: state.mdCur > 0, next: state.mdCur < n - 1, cur: state.mdCur ?? -1}
     }
-    if (isShown('sbs')) {
+    if (isShown('sbs') && state.sbs) {
         const v = state.sbs
         return {count: v.count, prev: v.canStep(-1), next: v.canStep(1), cur: v.currentIndex()}
     }
@@ -5881,15 +6080,15 @@ function actionItems() {
         A('Next File', () => stepFile(1), {hint: FILE_KEYS[1], ic: icons.right}),
         A('Previous File', () => stepFile(-1), {hint: FILE_KEYS[0], ic: icons.left}),
         f && !isProject(state.cs) && !local && A(state.viewed.has(f.path) ? 'Unmark File as Viewed' : 'Mark File as Viewed', () => toggleViewed(f, !state.viewed.has(f.path)), {hint: 'V', ic: icons.check}),
-        A('Side-by-Side Viewer', () => setView('sbs'), {toggle: viewMode() === 'sbs', ic: icons.sideBySide}),
-        A('Unified Viewer', () => setView('unified'), {toggle: viewMode() === 'unified', ic: icons.unified}),
+        A('Side-by-Side Viewer', () => setView('sbs'), {toggle: chosenView() === 'sbs', ic: icons.sideBySide}),
+        A('Unified Viewer', () => setView('unified'), {toggle: chosenView() === 'unified', ic: icons.unified}),
         toggle('align', 'Align Changes In Side-by-Side Diff'),
         toggle('syncScroll', 'Synchronize Scrolling'),
         ...options('ignore', 'Ignore Differences', [['none', 'None'], ['trim', 'Trim Whitespaces'], ['all', 'Ignore Whitespaces']]),
         ...options('highlight', 'Highlighting Differences', [['lines', 'Lines'], ['words', 'Words'], ['none', 'None']]),
         toggle('collapseUnchanged', 'Collapse Unchanged Fragments'),
         toggle('wordWrap', 'Soft-Wrap'),
-        A('Markdown Preview', () => toggleMdPreview(), {toggle: s.mdPreview, ic: icons.eye}),
+        ...mdModes().map(([mode, label]) => A(`Markdown: ${label}`, () => setMdMode(mode), {toggle: s.mdMode === mode, ic: MD_ICONS[mode], sub: 'how Markdown files show'})),
         state.cs?.commits?.length && A('Show Log', () => showLog(), {ic: icons.log}),
         A('Open Another Pull Request…', () => openPrDialog(), {ic: icons.folder}),
         A('Open Folder…', () => openFolderDialog(), {ic: icons.folder, sub: canWriteFolders() ? 'of this device, to edit' : 'of this device, read-only in this browser'}),

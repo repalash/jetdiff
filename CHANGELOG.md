@@ -3,6 +3,14 @@
 What changed in each version of jetdiff deployed to [jetdiff.com](https://jetdiff.com). The version is
 `package.json`'s; a new feature raises the minor number, a fix the patch number (0.x while jetdiff is young).
 
+## 0.10.0 — 2026-12-08
+
+- Markdown files have a third mode, **Code and Preview**, as in IntelliJ: the code on the left, editable, and the rendered
+  file on the right, updated as you type, with the changes marked, and scrolling along with the code. Click in the
+  preview to put the caret there; drag the divider to make either side wider. The toolbar's three buttons (Code, Code and
+  Preview, Preview) use IntelliJ's icons, and the gear menu and Search Everywhere have the three modes too. The mode you
+  pick is kept; on a phone, Code and Preview shows as Preview.
+
 ## 0.9.1 — 2026-12-08
 
 - More GitHub links open: a file's Edit, Blame, Raw and Delete pages (`…/edit/main/README.md`) and raw.githubusercontent.com

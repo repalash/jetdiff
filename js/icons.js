@@ -15,6 +15,11 @@ export const icons = {
     external: svg('<path d="M9 2.5h4.5V7M13.5 2.5L7.5 8.5"/><path d="M12 9.5v3a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3"/>'),
     sideBySide: svg('<rect x="2" y="2.5" width="12" height="11" rx="1.5"/><path d="M8 2.5v11"/>'),
     unified: svg('<rect x="2.5" y="2.5" width="11" height="11" rx="1.5"/>'),
+    // IntelliJ's Editor only, Editor and Preview, Preview only (its new UI's general/editorOnly, editorPreview,
+    // previewOnly; Apache 2.0), for Markdown's Code, Code and Preview, Preview
+    mdCode: svg('<path stroke-width="1" d="M3.5 3.5h9M3.5 6.5h9M3.5 9.5h9M3.5 12.5h9"/>'),
+    mdSplit: svg('<path stroke-width="1" d="M1.5 3.5h4M1.5 6.5h4M1.5 9.5h4M1.5 12.5h4M8.5 4A1.5 1.5 0 0 1 10 2.5h3A1.5 1.5 0 0 1 14.5 4v8a1.5 1.5 0 0 1-1.5 1.5h-3A1.5 1.5 0 0 1 8.5 12z"/>'),
+    mdPreview: svg('<g stroke-width="1"><rect x="2.5" y="2.5" width="11" height="11" rx="1.5"/><path d="M2.36 9.5l1.82-1.83a1 1 0 0 1 1.38-.03L12 13.5"/><circle cx="10" cy="6" r="1.5"/></g>'),
     // a cog (after Lucide's "settings", ISC)
     gear: `<svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>`,
     chevronDown: svg('<path d="M4 6l4 4 4-4"/>'),

@@ -148,6 +148,8 @@ export async function highlightBlocks(el) {
         if (!html || !code.isConnected) continue
         const pre = template(html).content.firstElementChild
         for (const c of code.classList) if (c.startsWith('md-')) pre.classList.add(c)
+        // the block's source lines, for the scrolling that follows the code
+        for (const a of ['data-sl', 'data-el']) if (code.hasAttribute(a)) pre.setAttribute(a, code.getAttribute(a))
         code.parentElement.replaceWith(pre)
     }
 }

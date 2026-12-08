@@ -803,6 +803,15 @@ pre.log-body { margin: 0; white-space: pre-wrap; font: 12.5px/1.45 var(--code-fo
 .md .md-del { --mk: var(--deleted); --mk-bg: var(--d-del); }
 .md li.md-ins, .md li.md-mod, .md li.md-del { box-shadow: none; }
 @media (max-width: 760px) { .mdp-body { padding: 12px 18px 40vh; } }
+/* Code and Preview: the code view on the left, the preview on the right, a divider between them (--md-split: the code's share) */
+.viewer.md-split > .view { right: calc((1 - var(--md-split, .5)) * 100%); }
+.md-side { position: absolute; top: 0; bottom: 0; right: 0; left: calc(var(--md-split, .5) * 100%); display: none; flex-direction: column; min-width: 0; }
+.viewer.md-split > .md-side { display: flex; }
+.md-side .mdp-head { border-bottom: 1px solid var(--border); }
+.md-split-div { position: absolute; top: 0; bottom: 0; left: calc(var(--md-split, .5) * 100% - 3px); width: 6px; z-index: 4; cursor: col-resize; display: none; }
+.md-split-div::after { content: ""; position: absolute; left: 3px; top: 0; bottom: 0; width: 1px; background: var(--border); }
+.md-split-div:hover::after { background: var(--border2); }
+.viewer.md-split > .md-split-div { display: block; }
 
 .timeline-host { flex: 1; overflow: auto; min-height: 0; background: var(--ed-bg, var(--bg)); overscroll-behavior: contain; }
 .tl { max-width: 900px; margin: 0 auto; padding: 22px 24px 60px; display: flex; flex-direction: column; gap: 14px; }

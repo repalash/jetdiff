@@ -29,7 +29,11 @@ gets a message saying so.
 - **Timeline**: the description, comments and reviews with their inline threads, rendered as Markdown, with the
   reactions to the description and the comments (counts only: GitHub's summary does not say who reacted).
 - **Markdown preview** for `.md` files, with the changed words highlighted and the two versions kept side by side (a file
-  over 3000 lines opens as code, as its preview takes seconds on a phone: Preview shows it).
+  over 3000 lines opens as code, as its preview takes seconds on a phone: Preview shows it). Three modes, as IntelliJ's
+  Markdown editor has them: **Code**, **Code and Preview** (the code in one column, editable, and the new version
+  rendered beside it as you type, its changes marked, following the code as it scrolls; a click in it puts the caret
+  there; the divider drags), and **Preview**, in the toolbar, the gear menu and Search Everywhere. A phone has Code and
+  Preview only.
 - **Quick edits**: edit the PR's files in place and commit them to its branch, with Amend and Undo; the arrows on each
   change revert it, or the lines selected in it, as in the IDE.
 - **Branches**: open a branch with all its files, edit them or add new ones, and commit; a branch popup on the title
@@ -282,8 +286,8 @@ with Open Folder… (or Compare Folders…). Opening a folder needs no network, 
 ### Edits
 
 The right side (the pull request's head) is editable as it shows: type, or take a change back with its arrow (the
-pencil over the diff turns editing off, for the files read-only). A Markdown file shows its preview as set (Code to
-edit it); a file made with New File opens as code. The Commit panel lists your edited files, each with the lines your
+pencil over the diff turns editing off, for the files read-only). A Markdown file shows as set: Preview (Code, or Code and
+Preview, to edit it); a file made with New File opens as code, or as Code and Preview. The Commit panel lists your edited files, each with the lines your
 edit adds and removes; one opened from it shows your changes, the head against your version, as IntelliJ's commit diff
 does (the file list shows the pull request's diff again). Commit and Push commits the edits
 to the pull request's branch, with Amend and Undo. Amend keeps the amended commit's author and date, as `git commit
