@@ -9,7 +9,7 @@
 //
 // Inline, the chat caps the view's height and scrolls past it (on a phone, on a vertical swipe), so the view is a card
 // there: what is open, its files, and the diff in full screen (or in the card's place, where the chat has no full screen).
-import {getFileContent, getRepo, getTreeFiles, GitHubError, loadChangeSet, paramsToTarget, resolveBranchSpec, setTransport, targetToParams} from './github.js'
+import {getCommitTree, getFileContent, getRepo, getTreeFiles, GitHubError, loadChangeSet, paramsToTarget, resolveBranchSpec, setTransport, targetToParams} from './github.js'
 import {labelForTarget} from './targets.js'
 import {applyTheme, applyThemeCss, ensureLanguage, fullWidthSelection, HOVER, languageForPath, loadMonaco, themeById} from './editor.js'
 import {SideBySideViewer} from './sbs.js'
@@ -205,6 +205,10 @@ class Viewer {
                 <aside class="side mv-side">
                     <div class="side-head">
                         <span class="side-title no-menu"><span class="mv-side-title">Changes</span></span>
+                        <div class="seg mv-side-seg" hidden>
+                            <button type="button" class="tb-btn tb-text mv-seg-changes" title="The files the pull request changes">Changes</button>
+                            <button type="button" class="tb-btn tb-text mv-seg-project" title="All the files of the pull request's branch">Project</button>
+                        </div>
                         <span class="spacer"></span>
                         <button type="button" class="tb-btn only-mobile mv-drawer-close" title="Close">${icons.close}</button>
                     </div>
@@ -264,6 +268,8 @@ class Viewer {
         on('.mv-drawer', () => this._drawer(true))
         on('.mv-drawer-close', () => this._drawer(false))
         on('.mv-scrim', () => this._drawer(false))
+        on('.mv-seg-changes', () => this.setProjectView(false))
+        on('.mv-seg-project', () => this.setProjectView(true))
         on('.mv-expand', () => this.tree.collapseAll(false))
         on('.mv-collapse-all', () => this.tree.collapseAll(true))
         on('.mv-prev-diff', () => this.step(-1))
@@ -313,6 +319,9 @@ class Viewer {
         }
         this.cs = cs
         this.project = !!cs.branch
+        // a pull request's Project tree (its head branch's files, setProjectView), once read
+        this.projectView = false
+        this.headTree = null
         this._setFiles()
         this.lazyDirs = new Map((cs.lazyDirs || []).map((d) => [d.path, d.sha]))
         const asked = this.params.get('file') || path
@@ -324,6 +333,9 @@ class Viewer {
         this._card()
         this.$('.mv-github').hidden = !!this.content
         this.$('.mv-side-title').textContent = this.project ? 'Project' : 'Changes'
+        this.$('.mv-side-seg').hidden = !this._prOnly()
+        this.$('.mv-side-title').parentElement.hidden = this._prOnly()
+        this._sideSeg()
         const info = this._info()
         this.$('.mv-side-what').innerHTML = `${info.ref ? `<span class="ref">${esc(info.ref)}</span> ` : ''}${esc(info.title)}`
         this.$('.mv-modes').hidden = this.project
@@ -368,11 +380,79 @@ class Viewer {
         return {path, prevPath, status, ...countLines(g.before, g.after)}
     }
 
-    /** The change set's files into the tree and the order. */
+    /**
+     * The change set's files into the tree and the order: in a pull request's Project tree, its head's files, those it
+     * changes as it lists them; in its changes, a file it does not change but the user edited (from the Project tree) too.
+     */
     _setFiles() {
         const cs = this.cs
-        this.tree.setFiles(cs.files, {project: this.project, lazy: (cs.lazyDirs || []).map((d) => d.path), label: this.project ? `${cs.owner}/${cs.repo}` : '', marks: false})
+        if (this.projectView) {
+            const changed = new Map(cs.files.map((f) => [f.path, f]))
+            const files = this.headTree.files.map((f) => changed.get(f.path) || f)
+            this.tree.setFiles(files, {project: true, lazy: [...this.lazyDirs.keys()], label: `${cs.owner}/${cs.repo}`, marks: false})
+        } else {
+            const listed = new Set(cs.files.map((f) => f.path))
+            const extra = this._prOnly() ? [...this.edits.keys()].filter((path) => !listed.has(path)).map((path) => ({path, status: 'modified'})) : []
+            this.tree.setFiles([...cs.files, ...extra], {project: this.project, lazy: (cs.lazyDirs || []).map((d) => d.path), label: this.project ? `${cs.owner}/${cs.repo}` : '', marks: false})
+        }
         this.order = this.tree.order
+    }
+
+    /** A pull request's own changes (not one of its commits, a branch or a compare): it has a Project tree too. */
+    _prOnly() {
+        return !!this.cs?.pr && !this.cs.commit && !this.cs.range
+    }
+
+    /** A file the change set lists among its changes. */
+    _listed(path) {
+        return this.cs.files.some((f) => f.path === path)
+    }
+
+    /** A file the steps go through: in the Project tree, those the pull request changes and those the user edited. */
+    _inChanges(f) {
+        return !this.projectView || !!f.status || this.edits.has(f.path)
+    }
+
+    /** The file a step from the open one goes to in direction `dir` (an index of the order), or -1. */
+    _fileStep(dir) {
+        for (let i = this.index + dir; i >= 0 && i < this.order.length; i += dir) if (this._inChanges(this.order[i])) return i
+        return -1
+    }
+
+    _sideSeg() {
+        this.$('.mv-seg-changes').classList.toggle('on', !this.projectView)
+        this.$('.mv-seg-project').classList.toggle('on', !!this.projectView)
+    }
+
+    /**
+     * A pull request's Project tree (`on`: its head branch's files, those it changes marked; a file it does not change
+     * opens on its own, editable, and its edits join the others) or its changes, as IntelliJ's Project and Changes views.
+     */
+    async setProjectView(on) {
+        if (!this._prOnly() || on === !!this.projectView) return
+        const cs = this.cs
+        if (on && !this.headTree) {
+            this._loading(true)
+            try {
+                this.headTree = await getCommitTree(cs.owner, cs.repo, cs.headSha)
+                this.lazyDirs = new Map((this.headTree.lazyDirs || []).map((d) => [d.path, d.sha]))
+            } catch (e) {
+                this._loading(false)
+                return this._fileError(null, e)
+            }
+            this._loading(false)
+            if (this.cs !== cs) return
+        }
+        this.projectView = on
+        const open = this.order[this.index]?.path
+        this._setFiles()
+        this.index = open ? this.order.findIndex((f) => f.path === open) : -1
+        if (open && this.index >= 0) this.tree.select(open)
+        this.$('.mv-side-title').textContent = on ? 'Project' : 'Changes'
+        this._sideSeg()
+        this._toolbar()
+        // back in the changes, from a file they do not list: their first
+        if (this.index < 0 && !on && this.order.length) this.openFile(0)
     }
 
     /** The change set of a target: a repository, or a GitHub tree or blob path, is its branch first ({cs, path?}). */
@@ -442,6 +522,7 @@ class Viewer {
         this.$('.mv-card').hidden = !card
         this.$('.mv-ide').hidden = card
         if (!card) this._drawer(false)
+        if (card && this.projectView) this.setProjectView(false)
         if (card || !this.cs) return
         if (!this.ideShown) this._showIde().catch((e) => this._fileError(null, e))
         // back from the card, where another file was tapped
@@ -499,18 +580,21 @@ class Viewer {
         this._loading(true)
         const cs = this.cs, {owner, repo} = cs
         const read = (ref, path) => getFileContent(owner, repo, ref, path, {signal})
+        // a file the pull request does not change, from its Project tree: on its own, as a branch's, against its head
+        const unchanged = !this.project && !this.content && this._prOnly() && !this._listed(f.path)
         try {
             // the agent's text, else GitHub's, which the edits are against from then on
             const given = this.given.get(f.path)
             const [orig, mod] = given ? [{text: given.before ?? ''}, {text: given.after ?? ''}] : await Promise.all([
-                this.project || f.status === 'added' || !cs.baseSha ? {text: ''} : read(cs.baseSha, f.prevPath || f.path),
+                this.project || unchanged || f.status === 'added' || !cs.baseSha ? {text: ''} : read(cs.baseSha, f.prevPath || f.path),
                 f.status === 'removed' ? {text: ''} : read(cs.headSha, f.path),
             ])
             if (id !== this.fileId) return
+            if (unchanged && !given) orig.text = mod.text
             if (orig.binary || mod.binary) return await this._binary(f, orig, mod, id)
             if (!given) this.given.set(f.path, {before: this.project || f.status === 'added' ? null : orig.text, after: f.status === 'removed' ? null : mod.text, prevPath: f.prevPath})
             if (this.edits.has(f.path)) mod.text = this.edits.get(f.path)
-            if (this.project) await this._showFile(f, mod, id, at)
+            if (this.project || (unchanged && this.projectView)) await this._showFile(f, mod, id, at)
             else await this._showDiff(f, orig, mod, id, land, at)
             if (id === this.fileId) this._tellContext()
         } catch (e) {
@@ -826,7 +910,9 @@ class Viewer {
         model.onDidChangeContent(() => this._edited(f, model, () => null))
         const editable = this._editable(f)
         ed.updateOptions({readOnly: !editable, domReadOnly: !editable})
-        this.$('.mv-file-head').innerHTML = `${editable ? '' : icons.lock}<span class="sha">${shortSha(this.cs.headSha)}</span><span class="path"><bdi>${esc(f.path)}</bdi></span><span class="dim">${esc(this.cs.branch.name)}</span>`
+        const cs = this.cs
+        this.$('.mv-file-head').innerHTML = `${editable ? '' : icons.lock}<span class="sha">${shortSha(cs.headSha)}</span><span class="path"><bdi>${esc(f.path)}</bdi></span><span class="dim">${esc(cs.branch ? cs.branch.name : cs.pr.head.ref)}</span>`
+            + (cs.branch ? '' : '<span class="tag tag-note">not changed</span>')
         this._show('file')
         if (at) this._place(at)
         else ed.setScrollPosition({scrollTop: 0, scrollLeft: 0})
@@ -839,9 +925,14 @@ class Viewer {
             const {files, dirs} = await getTreeFiles(this.cs.owner, this.cs.repo, sha, dir)
             for (const d of dirs) this.lazyDirs.set(d.path, d.sha)
             this.lazyDirs.delete(dir)
-            this.cs.files = [...this.cs.files, ...files]
-            this.tree.setFiles(this.cs.files, {project: true, lazy: [...this.lazyDirs.keys()], label: `${this.cs.owner}/${this.cs.repo}`})
-            this.order = this.tree.order
+            if (this.projectView) {
+                this.headTree.files = [...this.headTree.files, ...files]
+                this._setFiles()
+            } else {
+                this.cs.files = [...this.cs.files, ...files]
+                this.tree.setFiles(this.cs.files, {project: true, lazy: [...this.lazyDirs.keys()], label: `${this.cs.owner}/${this.cs.repo}`})
+                this.order = this.tree.order
+            }
             this.index = this.order.findIndex((f) => f.path === this.askedFile)
             this._toolbar()
         } catch {
@@ -1072,7 +1163,7 @@ class Viewer {
             if (moved) this._uniGoTo(i)
         }
         if (!moved) {
-            const more = dir > 0 ? this.index < this.order.length - 1 : this.index > 0
+            const more = this._fileStep(dir) >= 0
             const ed = this.shown === 'sbs' ? this.sbs.caretEditor : this.shown === 'unified' ? this.unified.getModifiedEditor() : null
             const btn = this.$(dir > 0 ? '.mv-next-diff' : '.mv-prev-diff').getBoundingClientRect()
             const {x, y} = ed?.getModel() ? caretPoint(ed) : {x: btn.left + btn.width / 2, y: btn.bottom}
@@ -1088,9 +1179,8 @@ class Viewer {
 
     /** The next (1) or previous (-1) file; `land` from a step: at its first difference going on, its last going back. */
     stepFile(dir, land = false) {
-        const i = this.index + dir
-        if (i < 0 || i >= this.order.length) return
-        this.openFile(i, land ? dir : 0)
+        const i = this._fileStep(dir)
+        if (i >= 0) this.openFile(i, land ? dir : 0)
     }
 
     _key(e) {
@@ -1110,12 +1200,13 @@ class Viewer {
 
     _toolbar() {
         const $ = this.$, d = this._diffInfo(), loading = $('.mv-loading').classList.contains('on')
-        const first = this.index <= 0, last = this.index >= this.order.length - 1
+        const first = this._fileStep(-1) < 0, last = this._fileStep(1) < 0
         $('.mv-prev-diff').disabled = !d.prev && first
         $('.mv-next-diff').disabled = !d.next && last
         $('.mv-prev-file').disabled = first
         $('.mv-next-file').disabled = last
-        $('.mv-pos').textContent = this.order.length && this.index >= 0 ? `${this.index + 1}/${this.order.length}` : ''
+        const steps = this.projectView ? this.order.filter((f) => this._inChanges(f)) : this.order, at = steps.indexOf(this.order[this.index])
+        $('.mv-pos').textContent = steps.length && at >= 0 ? `${at + 1}/${steps.length}` : ''
         $('.mv-diff-count').textContent = loading || !['sbs', 'unified'].includes(this.shown) ? '' : d.count === 0 ? 'No differences' : plural(d.count, 'difference')
         $('.mv-sbs-btn').classList.toggle('on', this.view === 'sbs')
         $('.mv-uni-btn').classList.toggle('on', this.view === 'unified')

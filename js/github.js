@@ -678,6 +678,17 @@ async function loadBranch(target, opts) {
     }
 }
 
+/**
+ * All the files of commit `sha` (a pull request's head, for its Project tree), as a branch lists them: {files, lazyDirs?},
+ * from the root folder only when GitHub cuts the recursive tree short, the other folders in `lazyDirs` to read as they open.
+ */
+export async function getCommitTree(owner, repo, sha, opts) {
+    const R = `/repos/${owner}/${repo}`
+    const whole = await json(`${R}/git/trees/${sha}?recursive=1`, opts)
+    const {files, dirs} = treeEntries(whole.truncated ? (await json(`${R}/git/trees/${sha}`, opts)).tree : whole.tree)
+    return {files, ...whole.truncated && {lazyDirs: dirs}}
+}
+
 /** The files and folders of the folder `path` whose tree is `sha` (a folder of a branch read as it opens). */
 export async function getTreeFiles(owner, repo, sha, path, {signal} = {}) {
     return treeEntries((await json(`/repos/${owner}/${repo}/git/trees/${sha}`, {signal})).tree, path + '/')
@@ -837,6 +848,19 @@ export async function searchMyPullRequests() {
         const [, owner, repo] = it.repository_url.match(/repos\/([^/]+)\/([^/]+)$/) || []
         return {owner, repo, number: it.number, title: it.title, updated: it.updated_at, user: it.user?.login, draft: it.draft}
     })
+}
+
+// the repositories the start page lists: the first page of GitHub's, the ones pushed to last
+const MY_REPOS = 100
+
+/**
+ * The repositories of the token's account (its own, those it collaborates on, its organizations'), pushed to last
+ * first: [{owner, repo, private, fork, branch, pushed}], at most MY_REPOS. Signed in with GitHub, those jetdiff's app
+ * may read.
+ */
+export async function listMyRepositories() {
+    const repos = await json(`/user/repos?sort=pushed&affiliation=owner,collaborator,organization_member&per_page=${MY_REPOS}`)
+    return repos.map((r) => ({owner: r.owner.login, repo: r.name, private: !!r.private, fork: !!r.fork, branch: r.default_branch, pushed: r.pushed_at}))
 }
 
 /** A repository's pull requests, from search (it has comment counts and drafts). state: open, closed, merged or all. */

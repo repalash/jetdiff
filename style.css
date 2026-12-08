@@ -440,6 +440,10 @@ a.btn { text-decoration: none; }
 .land-text > :first-child { color: var(--fg-strong); }
 .li-label { font-size: 12px; color: var(--fg-dim); }
 .li-status { font-size: 12px; color: var(--fg-dim); margin-left: 4px; }
+/* a repository's default branch, and private or fork */
+.li-meta { display: inline-flex; gap: 8px; margin-left: 6px; }
+.li-tag { display: inline-flex; align-items: center; gap: 3px; }
+.li-tag .ic { width: 11px; height: 11px; }
 .land-item-more { flex: none; margin-right: 6px; visibility: hidden; color: var(--icon); }
 .land-item:hover .land-item-more, .land-item:focus-within .land-item-more { visibility: visible; }
 @media (hover: none) { .land-item-more { visibility: visible; } }
@@ -981,6 +985,11 @@ button.branch:hover, button.branch.open { background: var(--bg-hover); }
 .state-pill.st-protected { background: var(--accent-bg); color: var(--accent); }
 /* a branch: all its files, no Viewed marks */
 .branch-view .viewed-toggle, .branch-view .viewed-count { display: none; }
+/* a pull request's file it does not change, from its Project tree */
+.toolbar.unlisted .viewed-toggle { display: none; }
+/* a pull request's Changes and Project, in the side panel's tools on a phone (the strip has them elsewhere) */
+.side-seg { margin-left: auto; display: none !important; }
+@media (max-width: 760px) { .side-seg:not([hidden]) { display: flex !important; } }
 /* a local folder, or two compared: no Viewed marks, no GitHub, no Shelf, no commit */
 .local-view .viewed-toggle, .local-view .viewed-count, .local-view #strip-prs, .local-view #btn-github, .local-view #btn-open-file,
 .local-view #stab-shelf { display: none; }

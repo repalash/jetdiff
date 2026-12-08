@@ -1,5 +1,5 @@
 import {
-    accountIdentity, answerSnapshot, authConfig, branchHead, commitFiles, createBranch, findPullRequest, getFileContent, getGitCommit, getPullHead, getRepo, getTimeline, getTreeFiles, getViewer, isBranchName,
+    accountIdentity, answerSnapshot, authConfig, branchHead, commitFiles, createBranch, findPullRequest, getCommitTree, getFileContent, getGitCommit, getPullHead, getRepo, getTimeline, getTreeFiles, getViewer, isBranchName, listMyRepositories,
     listBranches, moveBranch, getToken, signedIn, signIn, signOut, takeSignInToken, getViewedStates, GitHubError, loadChangeSet, resolveBranchSpec,
     httpsUrl, otherSite, PACK_ANSWER, paramsToTarget, RATE_LIMITED, parseTarget, listPullRequests, searchCode, searchMyPullRequests, setFileViewed, setSnapshot, setToken, snapshotInfo, snapshotName, snapshotRepos,
     snapshotToAsk, targetParamsError, targetToParams, TIMELINE_MAX,
@@ -49,6 +49,23 @@ const isBranch = (cs) => !!cs?.branch
 const isFolder = (cs) => !!cs?.folder
 /** All the files of a branch or a folder, in the Project tree. */
 const isProject = (cs) => isBranch(cs) || isFolder(cs)
+/** The tree shows all the files: a branch's or a folder's, or a pull request's head branch's (its Project tree). */
+const projectTree = (cs) => isProject(cs) || (state.projectView && !!cs?.project)
+/** Where the Project tree's files and the folders still to read are: the change set, or a pull request's `project`. */
+const treeSource = (cs) => (isProject(cs) ? cs : state.projectView ? cs?.project : null)
+/** A file the pull request (or the change set) lists among its changes. */
+const listed = (path) => !!state.cs && (state.cs.listedPaths ??= new Set(state.cs.files.map((f) => f.path))).has(path)
+/**
+ * A file the steps go through (Next File, F7 past the last difference): every file, but in a pull request's Project tree,
+ * the files it changes and those edited here, as Changes lists them.
+ */
+const inChanges = (f) => !state.projectView || !!f.status || state.edits.has(f.path) || listed(f.path)
+
+/** The file a step from the open one goes to in direction `dir` (state.order's index), or -1. */
+function fileStep(dir) {
+    for (let i = state.index + dir; i >= 0 && i < state.order.length; i += dir) if (inChanges(state.order[i])) return i
+    return -1
+}
 const projectName = (cs) => cs.branch ? cs.branch.name : cs.folder.name
 /**
  * A local folder or two compared, with no GitHub: `cs.local` {base, head}, each {read(path), names(dir)}. Their edits
@@ -532,12 +549,16 @@ const badgeHtml = (name, seed) => `<span class="land-badge" data-c="${Math.abs(j
  * `name` and `seed` its badge's; `recent` the key of a recent, which the row's menu removes).
  */
 function landItemHtml(it) {
-    const label = `<span class="li-label">${esc(it.label)}</span>`
+    const label = `<span class="li-label">${esc(it.label)}${it.meta ? ` <span class="li-meta">${it.meta}</span>` : ''}</span>`
     const title = it.title ? `<span class="li-title">${esc(it.title)}${it.draft ? ' <span class="li-status">draft</span>' : ''}</span>` : ''
     return `<li class="land-item"${it.recent ? ` data-recent="${esc(it.recent)}"` : ''} data-match="${esc(`${it.label} ${it.title || ''}`.toLowerCase())}">
         <a class="land-open" href="${esc(it.href)}">${badgeHtml(it.name, it.seed)}<span class="land-text">${title}${label}</span></a>
         <button type="button" class="tb-btn land-item-more" tabindex="-1" aria-label="Actions for ${esc(it.label)}" aria-haspopup="menu">${icons.more}</button></li>`
 }
+
+/** A repository of yours: it opens its Project tree; its default branch, and whether it is private or a fork, beside it. */
+const repoItem = (r) => ({href: `?repo=${r.owner}/${r.repo}`, label: `${r.owner}/${r.repo}`, title: r.repo, name: r.repo, seed: `${r.owner}/${r.repo}`,
+    meta: [`${icons.branch}${esc(r.branch || '')}`, r.private && 'private', r.fork && 'fork'].filter(Boolean).map((x) => `<span class="li-tag">${x}</span>`).join('')})
 
 const prItem = (r, number, title, extra = {}) => ({href: prHref(r, number), label: prKey(r, number), title, name: r.repo, seed: repoName(r), ...extra})
 
@@ -763,8 +784,8 @@ function showLanding(error = null, retry = null) {
     const current = () => render === landRenders && !el.hidden
     const rec = recents()
     // what the Projects tab lists; `snap` and `mine` come later
-    const data = {rec, offline: offlineRepos(), snap: [], mine: getToken() ? {loading: true} : null}
-    const hasProjects = () => data.rec.length || data.offline.length || data.snap.length || data.mine
+    const data = {rec, offline: offlineRepos(), snap: [], mine: getToken() ? {loading: true} : null, repos: getToken() ? {loading: true} : null}
+    const hasProjects = () => data.rec.length || data.offline.length || data.snap.length || data.mine || data.repos
     el.innerHTML = `
         <div class="land">
             <div class="land-side">
@@ -839,6 +860,11 @@ function showLanding(error = null, retry = null) {
             const m = data.mine
             groups.push(landGroupHtml('mine', 'Your open pull requests', m.loading ? landNote('Loading…') : m.error ? landNote(`Could not list your pull requests: ${esc(m.error)}`)
                 : m.prs.length ? m.prs.map((p) => landItemHtml(prItem(p, p.number, p.title, {draft: p.draft}))).join('') : landNote('None')))
+        }
+        if (data.repos) {
+            const r = data.repos
+            groups.push(landGroupHtml('repos', 'Your repositories', r.loading ? landNote('Loading…') : r.error ? landNote(`Could not list your repositories: ${esc(r.error)}`)
+                : r.list.length ? r.list.map((x) => landItemHtml(repoItem(x))).join('') : landNote('None'), r.list?.length ?? null))
         }
         if (data.offline.length) {
             groups.push(landGroupHtml('offline', `${icons.download} Available offline`, data.offline.map((r) =>
@@ -1016,6 +1042,11 @@ function showLanding(error = null, retry = null) {
             data.mine = !navigator.onLine || e.status === 503 ? null : {error: errorText(e)}
         }).then(() => { if (current()) renderBody() })
     }
+    if (data.repos) {
+        listMyRepositories().then((list) => { data.repos = {list} }).catch((e) => {
+            data.repos = !navigator.onLine || e.status === 503 ? null : {error: errorText(e)}
+        }).then(() => { if (current()) renderBody() })
+    }
 }
 
 const state = {
@@ -1066,6 +1097,7 @@ const state = {
     mdHeld: false, // the open file is Markdown too long to preview, shown as code
     mdShown: new Set(), // the long Markdown files Preview was asked to show anyway
     mdSplit: false, // the open Markdown file shows as Code and Preview: the code in one column, its preview beside it
+    projectView: false, // a pull request shows its head branch's Project tree (`cs.project`) in place of its changes
     mdSide: null, // that preview (showMdSide)
     codeFor: null, // the file just made here (New File), which opens as code to type in, whatever Preview says
     vsHead: false, // files opened from the commit panel: an edited file of a pull request shows your changes (openFileAt)
@@ -1329,6 +1361,13 @@ async function openTarget(target, file, line = null) {
         state.cmtExcluded = new Set()
         tab = tabsFromUrl()
     }
+    // a pull request's Project tree, as the URL keeps it (side=project)
+    state.projectView = false
+    if (fullPr(cs) && new URLSearchParams(location.search).get('side') === 'project') {
+        await readProject(cs)
+        if (id !== state.loadId) return
+        state.projectView = !!cs.project
+    }
     setTreeFiles()
     renderEdits()
     changeSetNotices(cs)
@@ -1359,7 +1398,11 @@ async function openTarget(target, file, line = null) {
         updateToolbar()
         return showMessage(isCompare(cs) ? noDifferences(cs) : 'No changed files')
     }
-    const start = file ? state.order.findIndex((f) => f.path === file) : 0
+    if (state.projectView && file && !listed(file)) {
+        await openPath(file)
+        return line && revealLinkLine(file, line)
+    }
+    const start = file ? state.order.findIndex((f) => f.path === file) : state.order.findIndex(inChanges)
     if (start < 0) addNote(`${file} is not among the changed files: the first one shows instead.`)
     // at a link's line, not at the first difference
     await openFileAt(start >= 0 ? start : 0, false, start >= 0 && !!line)
@@ -1372,23 +1415,31 @@ async function openTarget(target, file, line = null) {
  */
 function viewFiles() {
     const cs = state.cs
+    // a pull request's Project tree: its head's files, those it changes as it lists them (their status marks them)
+    let files = cs.files
+    if (state.projectView && cs.project) {
+        const changed = new Map(cs.files.map((f) => [f.path, f]))
+        files = cs.project.files.map((f) => changed.get(f.path) || f)
+    }
     // a compare lists the files that differ: one made the same by a copy is not listed again for its edit
-    if (!state.editKey || isCompare(cs)) return cs.files
-    const listed = new Set(cs.files.map((f) => f.path))
-    const extra = [...state.edits.keys()].filter((p) => !listed.has(p)).sort().map((path) => {
+    if (!state.editKey || isCompare(cs)) return {files, extra: []}
+    const shown = new Set(files.map((f) => f.path))
+    const extra = [...state.edits.keys()].filter((p) => !shown.has(p)).sort().map((path) => {
         const created = state.added.has(path)
-        return {path, status: created ? 'added' : isProject(cs) ? '' : 'modified', additions: null, deletions: null, created}
+        return {path, status: created ? 'added' : projectTree(cs) ? '' : 'modified', additions: null, deletions: null, created}
     })
-    return extra.length ? [...cs.files, ...extra] : cs.files
+    return {files: extra.length ? [...files, ...extra] : files, extra}
 }
+
+const extraKey = (extra) => extra.map((f) => `${f.status}:${f.path}`).join('\n')
 
 /** Shows the view's files in the tree; the file open stays, or goes when it is not among them any more. */
 function setTreeFiles() {
     const cs = state.cs
     const open = currentFile()?.path
-    const files = viewFiles()
-    state.treeExtra = files.slice(cs.files.length).map((f) => `${f.status}:${f.path}`).join('\n')
-    state.tree.setFiles(files, isProject(cs) ? {project: true, lazy: (cs.lazyDirs || []).map((d) => d.path), label: cs.repo} : {marks: !isLocal(cs)})
+    const {files, extra} = viewFiles()
+    state.treeExtra = extraKey(extra)
+    state.tree.setFiles(files, projectTree(cs) ? {project: true, lazy: (treeSource(cs).lazyDirs || []).map((d) => d.path), label: cs.repo} : {marks: !isLocal(cs)})
     state.order = state.tree.order
     state.index = open ? state.order.findIndex((f) => f.path === open) : -1
     if (!open || state.index >= 0 || state.shelfShown) return
@@ -1420,25 +1471,25 @@ async function openPath(path, push = false) {
     for (;;) {
         const i = state.order.findIndex((f) => f.path === path)
         if (i >= 0) return openFileAt(i, push)
-        const d = cs.lazyDirs?.find((x) => path === x.path || path.startsWith(x.path + '/'))
+        const d = treeSource(cs)?.lazyDirs?.find((x) => path === x.path || path.startsWith(x.path + '/'))
         if (!d || !await loadFolder(d.path) || state.cs !== cs) break
     }
     if (state.cs !== cs) return
     if (state.tree.hasDir(path)) state.tree.selectDir(path)
-    else addNote(`${path} is not in ${projectName(cs)}: no file or folder has this path.`)
+    else addNote(`${path} is not in ${isProject(cs) ? projectName(cs) : cs.pr ? cs.pr.head.ref : 'these files'}: no file or folder has this path.`)
     showNoFile()
 }
 
 /** Reads the folder `path` of a local folder, or of a branch whose tree GitHub listed in part; true once it is in the tree. */
 async function loadFolder(path) {
-    const cs = state.cs, d = cs?.lazyDirs?.find((x) => x.path === path)
+    const cs = state.cs, src = treeSource(cs), d = src?.lazyDirs?.find((x) => x.path === path)
     if (!d) return false
     try {
         const {files, dirs} = isFolder(cs) ? await listFolder(cs.folder, path) : await getTreeFiles(cs.owner, cs.repo, d.sha, path)
         if (state.cs !== cs) return false
-        cs.files.push(...files)
-        cs.lazyDirs = [...cs.lazyDirs.filter((x) => x !== d), ...dirs]
-        cs.readDirs?.add(path)
+        src.files.push(...files)
+        src.lazyDirs = [...src.lazyDirs.filter((x) => x !== d), ...dirs]
+        src.readDirs?.add(path)
         setTreeFiles()
         return true
     } catch (e) {
@@ -1513,6 +1564,7 @@ function buildShell() {
             <nav class="strip hide-mobile">
                 <button class="strip-btn" id="strip-commit" title="Commit and Shelf (edits made here)">${icons.commit}<i class="strip-badge" id="strip-badge" hidden></i></button>
                 <button class="strip-btn active" id="strip-changes" title="Changes">${icons.changes}</button>
+                <button class="strip-btn" id="strip-project" title="Project: all the files of the pull request's branch" hidden>${icons.folder}</button>
                 <button class="strip-btn" id="strip-prs" title="Pull requests of the repository">${icons.pr}</button>
             </nav>
             <aside class="side" id="side">
@@ -1537,6 +1589,10 @@ function buildShell() {
                     <button class="tb-btn" id="btn-collapse" title="Collapse All">${icons.collapse}</button>
                     <button class="tb-btn" id="btn-reload" title="Reload">${icons.refresh}</button>
                     <button class="tb-btn" id="btn-new-file" title="New File… in the folder selected" hidden>${icons.newFile}</button>
+                    <div class="seg side-seg" id="side-seg" hidden>
+                        <button class="tb-btn tb-text" id="seg-changes">Changes</button>
+                        <button class="tb-btn tb-text" id="seg-project">Project</button>
+                    </div>
                     <span class="spacer"></span>
                     <span class="viewed-count" id="viewed-count" title="Files marked as viewed"></span>
                 </div>
@@ -1749,7 +1805,11 @@ function buildShell() {
     $('#btn-drawer').onclick = openDrawer
     $('#btn-drawer-close').onclick = closeDrawer
     $('#scrim').onclick = closeDrawer
+    $('#strip-project').onclick = () => { setSidePanel('changes'); setProjectView(true) }
+    $('#seg-changes').onclick = () => setProjectView(false)
+    $('#seg-project').onclick = () => setProjectView(true)
     $('#strip-changes').onclick = () => {
+        if (state.projectView && fullPr(state.cs)) { setSidePanel('changes'); return setProjectView(false) }
         if (state.sidePanel && state.sidePanel !== 'changes') return setSidePanel('changes')
         document.body.classList.toggle('side-hidden')
     }
@@ -1826,7 +1886,6 @@ function setSidePanel(which) {
     const prs = which === 'prs', cmt = which === 'commit', shelf = which === 'shelf', other = prs || cmt || shelf
     if (cmt || shelf) state.commitTab = which
     document.body.classList.remove('side-hidden')
-    $('#strip-changes').classList.toggle('active', !other)
     $('#strip-prs').classList.toggle('active', prs)
     $('#strip-commit').classList.toggle('active', cmt || shelf)
     $('#prl').hidden = !prs
@@ -1839,6 +1898,44 @@ function setSidePanel(which) {
     renderShelf()
 }
 
+/**
+ * A pull request's head branch's files (its Project tree, as IntelliJ's Project view), read once: `cs.project`
+ * {files, lazyDirs?, readDirs}; on a failure, a note and the changes only.
+ */
+async function readProject(cs) {
+    if (cs.project) return
+    try {
+        const {files, lazyDirs} = await getCommitTree(cs.owner, cs.repo, cs.headSha)
+        cs.project = {files, ...lazyDirs && {lazyDirs}, readDirs: new Set([''])}
+    } catch (e) {
+        if (state.cs === cs) toast(`Could not read the files of ${cs.pr.head.ref}: ${errorText(e)}`, 'error', 8000)
+    }
+}
+
+/**
+ * Shows a pull request's Project tree (`on`: its head branch's files, those it changes marked, any file opened from it
+ * and edited as a branch's is) or its changes; the URL keeps it (side=project).
+ */
+async function setProjectView(on) {
+    const cs = state.cs
+    if (!fullPr(cs) || on === state.projectView) return
+    if (on) {
+        await readProject(cs)
+        if (state.cs !== cs || !cs.project) return
+    }
+    state.projectView = on
+    setTreeFiles()
+    const f = currentFile()
+    if (f) {
+        state.tree.select(f.path)
+        $('#file-pos').textContent = filePos(state.index)
+    }
+    renderSideHead()
+    setSidePanel(state.sidePanel === 'prs' || commitWindow() ? 'changes' : state.sidePanel || 'changes')
+    history.replaceState(history.state, '', '?' + withTabs(new URLSearchParams(location.search)))
+    updateToolbar()
+}
+
 function renderSideHead() {
     const prs = state.sidePanel === 'prs', tool = commitWindow()
     $('#pr-head').hidden = prs || tool || !state.cs?.pr
@@ -1847,7 +1944,14 @@ function renderSideHead() {
     $('#side-tabs').hidden = !tool
     $('#stab-commit').classList.toggle('active', state.sidePanel === 'commit')
     $('#stab-shelf').classList.toggle('active', state.sidePanel === 'shelf')
-    $('#side-title-text').textContent = prs ? `Pull Requests · ${state.target.repo}` : state.sideTitle || 'Changes'
+    $('#side-title-text').textContent = prs ? `Pull Requests · ${state.target.repo}` : state.projectView ? 'Project' : state.sideTitle || 'Changes'
+    const offer = fullPr(state.cs)
+    $('#strip-changes').classList.toggle('active', !prs && !tool && !state.projectView)
+    $('#strip-project').classList.toggle('active', !prs && !tool && state.projectView)
+    $('#strip-project').hidden = !offer
+    $('#side-seg').hidden = !offer
+    $('#seg-changes').classList.toggle('on', !state.projectView)
+    $('#seg-project').classList.toggle('on', state.projectView)
     $('#side-title').classList.toggle('no-menu', prs || !state.cs?.commits?.length)
 }
 
@@ -2285,6 +2389,8 @@ function renderTabs() {
 function withTabs(p) {
     p.delete('tabs')
     p.delete('tab')
+    p.delete('side')
+    if (state.projectView) p.set('side', 'project')
     const open = TABS.filter((k) => !$('#tab-' + k).hidden).join(',')
     if (open !== (state.cs?.commits?.length ? 'log' : '')) p.set('tabs', open)
     if (state.tab !== 'changes') p.set('tab', state.tab)
@@ -2445,13 +2551,13 @@ async function toggleViewed(file, viewed) {
 function selectFile(path, push = true) {
     const i = state.order.findIndex((f) => f.path === path)
     if (i >= 0) return openFileAt(i, push)
-    if (isProject(state.cs)) return openPath(path, push)
+    if (projectTree(state.cs)) return openPath(path, push)
 }
 
 /** Opens the next (dir 1) or previous (-1) file; `land`: at its first difference (its last, going back), as a step does. */
 function stepFile(dir, land = false) {
-    const i = state.index + dir
-    if (i >= 0 && i < state.order.length) openFileAt(i, true, false, land ? dir : 0)
+    const i = fileStep(dir)
+    if (i >= 0) openFileAt(i, true, false, land ? dir : 0)
 }
 
 /** Shows the open file again (or the shelved file shown, against its current version). */
@@ -2551,6 +2657,13 @@ function renderHeadTags() {
  * Shows file `i` at its first difference (`land` -1: at its last), or where it was with `keepScroll`. A `land` other than
  * 0 is a step from another file: the difference's editor gets the focus.
  */
+/** Where file `i` is among the files the steps go through: '2/5 files', or, for a file outside the changes, none. */
+function filePos(i) {
+    if (!state.projectView) return `${i + 1}/${state.order.length} files`
+    const steps = state.order.filter(inChanges), at = steps.indexOf(state.order[i])
+    return at >= 0 ? `${at + 1}/${steps.length} files` : ''
+}
+
 async function openFileAt(i, push = true, keepScroll = false, land = 0) {
     if (!state.cs) return
     const f = state.order[i]
@@ -2578,12 +2691,16 @@ async function openFileAt(i, push = true, keepScroll = false, land = 0) {
     // IntelliJ's commit diff shows the local changes against HEAD (a branch's or a folder's edits show so anyway)
     const vsHead = state.vsHead && !project && !isLocal(cs) && state.edits.has(f.path)
     state.shownVsHead = vsHead
+    // a file the pull request does not change, edited here (from its Project tree): against its head, which is its base too
+    const atHead = vsHead || (!project && !isLocal(cs) && !f.created && !listed(f.path))
     const sf = vsHead ? {...f, status: f.created ? 'added' : 'modified', prevPath: undefined, additions: undefined, deletions: undefined} : f
     $('#tab-label').textContent = vsHead ? `Your Changes: ${baseName(f.path)}` : state.target.type === 'pr' ? `Diff for Pull Request #${state.target.number}` : project ? baseName(f.path) : `Changes: ${baseName(f.path)}`
     $('#tab-label').title = f.path
-    $('#file-pos').textContent = `${i + 1}/${state.order.length} files`
+    $('#file-pos').textContent = filePos(i)
+    // a file outside the pull request's changes has no Viewed mark
+    $('#toolbar').classList.toggle('unlisted', state.projectView && !listed(f.path))
     $('#st-lang').innerHTML = `${fileIcon(f.path)}<span>${esc(languageName(languageForPath(f.path)))}</span>`
-    $('#st-stat').innerHTML = project || isLocal(cs) || vsHead ? '' : `<span class="add">+${esc(f.additions ?? '?')}</span> <span class="del">−${esc(f.deletions ?? '?')}</span>`
+    $('#st-stat').innerHTML = project || isLocal(cs) || vsHead || !listed(f.path) ? '' : `<span class="add">+${esc(f.additions ?? '?')}</span> <span class="del">−${esc(f.deletions ?? '?')}</span>`
 
     renderViewed()
     state.editableFile = false
@@ -2601,7 +2718,7 @@ async function openFileAt(i, push = true, keepScroll = false, land = 0) {
     const {signal, joined} = fileLoad()
     // a file made here is at no commit yet
     const loads = [
-        sf.status === 'added' ? {text: ''} : contentOf(vsHead ? cs.headSha : cs.baseSha, origPath, signal),
+        sf.status === 'added' ? {text: ''} : contentOf(atHead ? cs.headSha : cs.baseSha, origPath, signal),
         f.status === 'removed' || f.created ? {text: ''} : contentOf(cs.headSha, f.path, signal),
     ]
     joined()
@@ -2629,7 +2746,7 @@ async function openFileAt(i, push = true, keepScroll = false, land = 0) {
         right: (editable ? '' : icons.lock) + '<span class="dim">Your version</span>' + (added ? '<span class="tag tag-add">new file</span>' : '')
             + roTag + `<span class="head-tags">${headTagsHtml(f)}</span>`,
     } : {
-        left: `${icons.lock}<span class="sha">${added ? '∅' : short(cs.baseSha) || '∅'}</span><span class="path">${esc(origPath)}</span>`
+        left: `${icons.lock}<span class="sha">${added ? '∅' : short(atHead ? cs.headSha : cs.baseSha) || '∅'}</span><span class="path">${esc(origPath)}</span>`
             + (br && !added ? `<span class="dim">${esc(br.name)}</span>` : ''),
         right: br ? (editable ? '' : icons.lock) + '<span class="dim">Your version</span>' + (added ? '<span class="tag tag-add">new file</span>' : '')
                 + roTag + `<span class="head-tags">${headTagsHtml(f)}</span>`
@@ -2648,7 +2765,7 @@ async function openFileAt(i, push = true, keepScroll = false, land = 0) {
     }
     // a file of a branch or a folder with no edit shows on its own, as in the editor, and is edited there; once edited,
     // it shows as a diff (onPlainEdited)
-    if (project && !f.created && !state.edits.has(f.path)) {
+    if ((project || (state.projectView && !listed(f.path))) && !f.created && !state.edits.has(f.path)) {
         state.editableFile = editable
         return showBranchFile(f, mod, id, keepScroll, roTag)
     }
@@ -2761,11 +2878,14 @@ async function showBranchFile(f, c, id, keepScroll, roTag) {
     const {cs, monaco} = state
     const t = state.target
     const lang = languageForPath(f.path)
+    // a pull request's file it does not change (its Project tree): at its head, on its branch
+    const ref = cs.branch ? cs.branch.name : cs.pr?.head.ref
+    const blob = `https://github.com/${t.owner}/${t.repo}/blob/${cs.branch ? urlPath(cs.branch.name) : cs.headSha}/${urlPath(f.path)}`
     const head = cs.folder ? `<span class="sbs-head-left">${state.editableFile ? '' : icons.lock}<span class="path">${esc(f.path)}</span>`
             + `<span class="dim">${esc(cs.folder.name)}</span>${roTag}</span>`
         : `<span class="sbs-head-left">${state.editableFile ? '' : icons.lock}<span class="sha">${short(cs.headSha)}</span><span class="path">${esc(f.path)}</span>`
-            + `<span class="dim">${esc(cs.branch.name)}</span>${roTag}`
-            + `<a class="file-gh" href="${esc(`https://github.com/${t.owner}/${t.repo}/blob/${urlPath(cs.branch.name)}/${urlPath(f.path)}`)}" target="_blank" rel="noopener" title="Open on GitHub">${icons.external}</a></span>`
+            + `<span class="dim">${esc(ref)}</span>${cs.branch ? '' : '<span class="tag tag-note">not changed in this pull request</span>'}${roTag}`
+            + `<a class="file-gh" href="${esc(blob)}" target="_blank" rel="noopener" title="Open on GitHub">${icons.external}</a></span>`
     const old = [...state.models, ...state.shelfModels || []]
     state.models = []
     state.shelfModels = null
@@ -3695,7 +3815,7 @@ function applyEditable() {
     updateUniArrows()
     // a folder's file on its own is edited there (and still while its edit opens against its first read, so no key
     // is lost); the editor also shows files read-only (showOutside)
-    const plainOn = on && state.plain && isProject(state.cs)
+    const plainOn = on && state.plain && projectTree(state.cs)
     if (!state.plainSwitch) state.fileEd?.updateOptions({readOnly: !plainOn, domReadOnly: !plainOn})
     $('#btn-edit').hidden = !(ok || state.editableLeft)
     $('#btn-edit').classList.toggle('on', on || left)
@@ -3871,8 +3991,7 @@ function renderEdits() {
     if (!shellBuilt) return
     // a new file made or rolled back, or an edit made elsewhere: the tree shows the files edited here too
     if (state.cs && state.ready) {
-        const extra = viewFiles().slice(state.cs.files.length).map((f) => `${f.status}:${f.path}`).join('\n')
-        if (extra !== state.treeExtra) setTreeFiles()
+        if (extraKey(viewFiles().extra) !== state.treeExtra) setTreeFiles()
     }
     const local = isLocal(state.cs), entries = local ? localEdits() : null
     const n = local ? entries.length : state.edits.size
@@ -6024,7 +6143,7 @@ function stepDiff(dir) {
     }
     if (!moved) {
         // a file shown outside the changes has none: the press goes on from the changed file it was opened from
-        const more = dir > 0 ? state.index < state.order.length - 1 : state.index > 0
+        const more = fileStep(dir) >= 0
         const {x, y} = stepTipPoint(dir)
         stepTip = {dir: more ? dir : 0, hide: pointTip(x, y, more ? `Press again to go to the ${dir > 0 ? 'next' : 'previous'} file` : 'No more differences')}
     }
@@ -6035,7 +6154,7 @@ function updateToolbar() {
     if (!shellBuilt) return
     const d = diffInfo()
     const loading = $('#loading-bar').classList.contains('on')
-    const first = state.index <= 0, last = state.index >= state.order.length - 1
+    const first = fileStep(-1) < 0, last = fileStep(1) < 0
     $('#diff-count').textContent = loading || state.plain ? '' : isShown('file') ? 'Not in the changes' : state.tooLarge ? 'Too large to compare'
         : state.fileFailed ? 'Not loaded' : d.count === 0 ? 'No differences' : plural(d.count, 'difference')
     $('#btn-prev-diff').disabled = !d.prev && first
@@ -6104,7 +6223,7 @@ function onKey(e) {
         stepFile(e.key === 'ArrowRight' ? 1 : -1)
     } else if (k === 'v' && !mod && !e.altKey) {
         const f = currentFile()
-        if (f && !isProject(state.cs) && !isLocal(state.cs)) { e.preventDefault(); toggleViewed(f, !state.viewed.has(f.path)) }
+        if (f && !isProject(state.cs) && !isLocal(state.cs) && listed(f.path)) { e.preventDefault(); toggleViewed(f, !state.viewed.has(f.path)) }
     } else if (e.key === 'Escape') {
         closeMenu()
         closeDrawer()
