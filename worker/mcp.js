@@ -296,7 +296,7 @@ const asksGitHub = (msg) => (Array.isArray(msg) ? msg : [msg]).some((m) => m?.me
 export async function mcp(request, env, url, {signIn = false} = {}) {
     // the address opened in a browser: the page on adding jetdiff to Claude. A client's GET asks for an event stream,
     // which gets the 405 the spec allows (Streamable HTTP: a server that offers no stream to GET)
-    if (request.method === 'GET' && opensPage(request)) return new Response(null, {status: 302, headers: {location: `${url.origin}/claude`}})
+    if (request.method === 'GET' && opensPage(request)) return new Response(null, {status: 302, headers: {location: `${url.origin}/mcp-apps`}})
     const origin = request.headers.get('origin')
     if (origin !== null && !allowedOrigin(origin, url)) return json(rpcError(null, INVALID_REQUEST, 'Forbidden: this Origin may not call the server'), 403)
     if (request.method === 'OPTIONS') return json(null, 204)

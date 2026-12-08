@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark light">
+    <title>jetdiff in Claude, ChatGPT, VS Code and Cursor · Code changes in an IDE-style diff, in the chat</title>
+    <meta name="description" content="Add jetdiff to Claude, ChatGPT, VS Code, Cursor, Goose or any app with MCP Apps: it opens GitHub pull requests, commits and branches, or the AI's own change, in an IDE-style side-by-side diff right in the chat, which you can edit and send back.">
+    <link rel="canonical" href="https://jetdiff.com/mcp-apps">
+    <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="jetdiff">
+    <meta property="og:url" content="https://jetdiff.com/mcp-apps">
+    <meta property="og:title" content="jetdiff in your AI apps · Code changes in an IDE-style diff, in the chat">
+    <meta property="og:description" content="Add jetdiff to Claude, ChatGPT, VS Code, Cursor, Goose or any app with MCP Apps: it opens GitHub pull requests, commits and branches, or the AI's own change, in an IDE-style side-by-side diff right in the chat, which you can edit and send back.">
+    <meta property="og:image" content="https://jetdiff.com/og.png">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="jetdiff: a pull request in a side-by-side diff">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="jetdiff in your AI apps">
+    <meta name="twitter:description" content="Add jetdiff to Claude, ChatGPT, VS Code, Cursor, Goose or any app with MCP Apps: it opens GitHub pull requests, commits and branches, or the AI's own change, in an IDE-style side-by-side diff right in the chat, which you can edit and send back.">
+    <meta name="twitter:image" content="https://jetdiff.com/og.png">
+    <!-- the theme chosen in jetdiff, light or dark, before the page is drawn; with none chosen, the device's -->
+    <script src="/js/theme-boot.js"></script>
+    <style>
+        :root {
+            --bg: #2b2d30; --panel: #1e1f22; --border: #43454a; --fg: #dfe1e5; --strong: #ffffff; --dim: #a8abb2; --link: #6b9bfa;
+            color-scheme: dark;
+        }
+        @media (prefers-color-scheme: light) {
+            :root:not([data-theme="dark"]) { --bg: #f7f8fa; --panel: #ffffff; --border: #dfe1e5; --fg: #1e1f22; --strong: #000000; --dim: #5a5d6b; --link: #2b5bcc; color-scheme: light; }
+        }
+        :root[data-theme="light"] { --bg: #f7f8fa; --panel: #ffffff; --border: #dfe1e5; --fg: #1e1f22; --strong: #000000; --dim: #5a5d6b; --link: #2b5bcc; color-scheme: light; }
+        html { background: var(--bg); }
+        body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.6 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+        main { max-width: 860px; margin: 0 auto; padding: 32px 20px 64px; }
+        header { display: flex; align-items: center; gap: 10px; margin-bottom: 28px; }
+        header a { display: inline-flex; align-items: center; gap: 10px; color: var(--strong); font-weight: 600; font-size: 17px; text-decoration: none; }
+        header img { width: 28px; height: 28px; }
+        h1 { margin: 0 0 10px; color: var(--strong); font-size: 30px; line-height: 1.2; }
+        h2 { margin: 40px 0 10px; color: var(--strong); font-size: 20px; line-height: 1.3; }
+        p, ul, ol { margin: 0 0 12px; }
+        ul, ol { padding-left: 24px; }
+        li { margin: 6px 0; }
+        a { color: var(--link); }
+        b { color: var(--strong); font-weight: 600; }
+        code { font: 13px "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--panel); border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; }
+        .lead { font-size: 17px; color: var(--fg); }
+        /* the connector's URL, selected whole with a tap or a click, to copy */
+        .url { display: inline-block; margin: 6px 0 2px; padding: 8px 12px; font-size: 15px; user-select: all; -webkit-user-select: all; cursor: text; }
+        figure { margin: 22px 0; }
+        figure img { display: block; width: 100%; height: auto; border: 1px solid var(--border); border-radius: 10px; }
+        figcaption { margin-top: 8px; color: var(--dim); font-size: 13.5px; }
+        .prompts li { font-style: italic; }
+        h3 { margin: 26px 0 6px; color: var(--strong); font-size: 16.5px; }
+        pre { margin: 6px 0 10px; padding: 10px 12px; overflow-x: auto; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; }
+        pre code { border: 0; padding: 0; background: none; font-size: 13px; }
+        .apps { columns: 2 260px; }
+        .note { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px 18px; }
+        footer { margin-top: 44px; padding-top: 16px; border-top: 1px solid var(--border); color: var(--dim); font-size: 14px; }
+        footer a + a::before { content: "·"; color: var(--dim); margin: 0 8px; display: inline-block; }
+        @media (max-width: 600px) { main { padding: 20px 16px 48px; } h1 { font-size: 25px; } .lead { font-size: 16px; } }
+    </style>
+</head>
+<body>
+<main>
+    <header><a href="/"><img src="/icons/icon.svg" alt="" width="28" height="28">jetdiff</a></header>
+
+    <h1>jetdiff in your AI apps</h1>
+    <p class="lead">Add jetdiff to an AI app that shows MCP Apps (Claude, ChatGPT, VS Code, Cursor, Goose and more) and
+    it shows code changes in an IDE-style side-by-side diff, right in the chat: any GitHub pull request, commit, compare,
+    branch, folder, file or repository, or the AI's own change before it commits it. You can edit that change in place
+    and send your edits back.</p>
+
+    <figure>
+        <img src="/docs/claude-card.webp" alt="A pull request in a chat: jetdiff's card with the title, five changed files with their added and removed lines, and Show the diff" width="2200" height="810">
+        <figcaption>In the chat: the pull request, its changed files, and Show the diff.</figcaption>
+    </figure>
+
+    <p>Every app takes the same address, with no sign-in:<br><code class="url">https://jetdiff.com/mcp</code></p>
+
+    <h2>Add it</h2>
+
+    <h3 id="claude">Claude (web, desktop and mobile)</h3>
+    <ol>
+        <li>Open <a href="https://claude.ai/customize/connectors">Customize → Connectors</a>, choose <b>Add</b>, then
+        <b>Add custom connector</b>.</li>
+        <li>Enter <code>https://jetdiff.com/mcp</code> and the name <b>jetdiff</b>, with <b>No sign-in</b>. Then
+        <b>Add</b>.</li>
+        <li>In a chat, turn jetdiff on under <b>+ → Connectors</b>, and ask Claude to open a link. <b>Always allow</b>
+        keeps your choice.</li>
+    </ol>
+    <p>Any plan (the Free plan allows one custom connector). On a Team or Enterprise plan, an Owner adds it in
+    <b>Organization settings → Connectors</b>.</p>
+
+    <h3 id="chatgpt">ChatGPT</h3>
+    <p>On ChatGPT Business, Enterprise and Edu, on the web: open <b>Plugins</b>, select <b>+</b>, then <b>Add custom MCP
+    server</b>. Enter <code>https://jetdiff.com/mcp</code>, choose no authentication, confirm, and select <b>Create as a
+    plugin</b>.</p>
+
+    <h3 id="vscode">VS Code (GitHub Copilot)</h3>
+    <p>Turn on the setting <code>chat.mcp.apps.enabled</code>, then run <b>MCP: Add Server</b> from the Command Palette,
+    choose <b>HTTP</b> and enter the address, or add it to <code>.mcp.json</code> in your workspace:</p>
+<pre><code>{
+  "mcpServers": {
+    "jetdiff": { "type": "http", "url": "https://jetdiff.com/mcp" }
+  }
+}</code></pre>
+    <p>VS Code shows the view inline, without full screen. On Copilot Business and Enterprise, the organization's policy
+    "MCP servers in Copilot" has to be on.</p>
+
+    <h3 id="cursor">Cursor</h3>
+    <p>Add it to <code>~/.cursor/mcp.json</code> (or <code>.cursor/mcp.json</code> in a project):</p>
+<pre><code>{
+  "mcpServers": {
+    "jetdiff": { "url": "https://jetdiff.com/mcp" }
+  }
+}</code></pre>
+
+    <h3 id="goose">Goose</h3>
+    <p>In Goose Desktop (1.19.1 or later): <b>Extensions → Add custom extension</b>, type <b>Streamable HTTP</b>, with
+    the address. From the command line:</p>
+<pre><code>goose session --with-streamable-http-extension "https://jetdiff.com/mcp"</code></pre>
+
+    <h3 id="codex">Codex</h3>
+    <p>In the Codex app: <b>Settings → MCP servers → Add server</b>, choose <b>Streamable HTTP</b> with the address, save,
+    and <b>Restart</b>. The app, the Codex CLI and the IDE extension share <code>~/.codex/config.toml</code>:</p>
+<pre><code>[mcp_servers.jetdiff]
+url = "https://jetdiff.com/mcp"</code></pre>
+    <p>The Codex CLI is a terminal, with no in-chat views: there, jetdiff answers with a link to jetdiff.com.</p>
+
+    <h3 id="testing">Postman and MCPJam</h3>
+    <p>To try the view outside a chat: in Postman, <b>+ → MCP</b>, choose <b>HTTP</b>, enter the address and
+    <b>Load Capabilities</b>, then open a tool's response <b>Preview</b>. In MCPJam, <b>Connect → Servers → Add
+    Server</b>.</p>
+
+    <h3 id="link-only">Apps without in-chat views</h3>
+    <p>Claude Code, the Codex CLI, Gemini CLI, Zed, Windsurf and JetBrains AI Assistant take MCP servers but show no
+    views: jetdiff answers there with a link that opens the same place on jetdiff.com. For example:</p>
+<pre><code>claude mcp add --transport http jetdiff https://jetdiff.com/mcp</code></pre>
+
+    <h2>Ask, for example</h2>
+    <ul class="prompts">
+        <li>"Open https://github.com/repalash/threepipe/pull/193 in jetdiff and walk me through the changes."</li>
+        <li>"Show me your change in jetdiff before you commit."</li>
+        <li>"Show me src/auth/CloudAuth.ts of repalash/threepipe at line 60 in jetdiff."</li>
+    </ul>
+
+    <h2>What you see</h2>
+    <p>In the chat, a card: the title, the changed files with their added and removed lines, <b>Show the diff</b>, and
+    <b>Open on jetdiff.com</b>. Show the diff opens jetdiff's viewer full screen where the app has full screen (else in
+    the card's place): the changed files as a tree, IntelliJ's side-by-side diff with its curved connectors (or the
+    unified view), Next and Previous Difference (F7, Shift+F7), Previous and Next File, and Collapse Unchanged Fragments,
+    in IntelliJ Dark or Light, as the app is dark or light. A branch, folder, file or repository shows its files, each on
+    its own. On a phone, the files are in a drawer and the diff is unified.</p>
+
+    <h2>Review the AI's change, and edit it</h2>
+    <p>Ask for the change in jetdiff before it is committed. Review it, and edit the new side: type, take back a change
+    with its arrow, Undo. Then tap <b>Send to Claude</b> (<b>Send to chat</b> in other apps), or just say so in the chat:
+    the AI reads your edits as a patch, applies them, and commits with its own access. If it changes more, it shows the
+    follow-up in the same view, as a diff from what you have. jetdiff itself saves and pushes nothing.</p>
+    <figure>
+        <img src="/docs/claude-edit.webp" alt="An AI's change full screen in jetdiff, side by side, with a line edited by the user and Send to Claude in the header" width="1800" height="643" loading="lazy">
+        <figcaption>The AI's change, full screen, with your edit and Send to Claude.</figcaption>
+    </figure>
+
+    <h2>Limits</h2>
+    <ul>
+        <li>Public repositories: the view reads GitHub from your device without signing in, and GitHub allows 60 requests an
+        hour from your network (a pull request takes a few, each file two). A private repository, or a used-up limit, says
+        so and opens on jetdiff.com, where you can sign in.</li>
+        <li>Your edits live in the view while it is open; the AI commits them. The commit log, the conversation of a pull
+        request, Search Everywhere and the Markdown preview are on jetdiff.com, one click away.</li>
+        <li>A local folder does not open by itself, but the AI can pass its changed files or <code>git diff</code>.</li>
+        <li>Apps differ: VS Code shows the view inline only, and its Send to chat fills the message box instead of sending.</li>
+    </ul>
+
+    <h2>Privacy</h2>
+    <p class="note">jetdiff's server checks what the app sends and stores nothing. Code is read from GitHub by your device,
+    so it never passes through jetdiff's server or the AI's model. Your edits go to the AI only when you send them or it
+    asks the view for them. The details are in the <a href="/privacy">privacy policy</a>.</p>
+
+    <h2>Help</h2>
+    <p>Questions, or something not working: <a href="mailto:palash@shaders.app">palash@shaders.app</a>, or
+    <a href="https://github.com/repalash/jetdiff/issues">an issue on GitHub</a>. More on how it works in
+    <a href="https://github.com/repalash/jetdiff#in-claude-mcp-app">jetdiff's README</a>.</p>
+
+    <footer><a href="/">jetdiff</a><a href="/privacy">Privacy</a><a href="https://github.com/repalash/jetdiff">Source code (MIT)</a></footer>
+</main>
+</body>
+</html>

@@ -1,31 +1,36 @@
 import {test, expect} from './fixture.js'
 import {CONTENT_SECURITY_POLICY} from '../worker/headers.js'
 
-// jetdiff in Claude, for people: the page /claude (static, indexed without running a script), the start page's Claude
-// tab, and the MCP server's address opened in a browser
+// jetdiff in AI apps, for people: the page /mcp-apps (static, indexed without running a script; /claude goes to its Claude
+// part), the start page's Claude tab, and the MCP server's address opened in a browser
 
-test('the page /claude: served with the policy, its own title, description, canonical URL and Open Graph tags, the steps in its HTML; in the sitemap', async ({page, baseURL}) => {
-    const res = await page.request.get('./claude')
+test('the page /mcp-apps: served with the policy, its own title, description, canonical URL and Open Graph tags, each app\'s steps in its HTML; in the sitemap; /claude goes to its Claude part', async ({page, baseURL}) => {
+    const res = await page.request.get('./mcp-apps')
     expect(res.status()).toBe(200)
     expect(res.headers()['content-security-policy']).toBe(CONTENT_SECURITY_POLICY)
     const html = await res.text()
     // what a search engine reads, with no script run
-    expect(html).toContain('<link rel="canonical" href="https://jetdiff.com/claude">')
+    expect(html).toContain('<link rel="canonical" href="https://jetdiff.com/mcp-apps">')
     expect(html).toContain('<meta property="og:image" content="https://jetdiff.com/og.png">')
-    expect(html).toMatch(/<meta name="description" content="Add jetdiff to Claude as a connector/)
+    expect(html).toMatch(/<meta name="description" content="Add jetdiff to Claude, ChatGPT, VS Code, Cursor, Goose/)
+    for (const id of ['claude', 'chatgpt', 'vscode', 'cursor', 'goose', 'codex', 'testing', 'link-only']) expect(html).toContain(`<h3 id="${id}">`)
+    expect(html).toContain('"url": "https://jetdiff.com/mcp"')
     expect(html).toContain('<code class="url">https://jetdiff.com/mcp</code>')
     expect(html).toContain('Add custom connector')
     expect(html).toContain('Organization settings → Connectors')
     expect(html).toContain('href="/privacy"')
     expect(html).toContain('mailto:palash@shaders.app')
-    expect(await (await page.request.get('./sitemap.xml')).text()).toContain('<loc>https://jetdiff.com/claude</loc>')
+    expect(await (await page.request.get('./sitemap.xml')).text()).toContain('<loc>https://jetdiff.com/mcp-apps</loc>')
+    const old = await page.request.get('./claude', {maxRedirects: 0})
+    expect(old.status()).toBe(301)
+    expect(old.headers().location).toBe('/mcp-apps#claude')
 
     const problems = []
     page.on('console', (m) => { if (m.type() === 'error') problems.push(m.text()) })
     page.on('requestfailed', (r) => problems.push(`${r.url()} ${r.failure()?.errorText}`))
-    await page.goto('./claude')
-    await expect(page).toHaveTitle(/^jetdiff in Claude/)
-    await expect(page.locator('h1')).toHaveText('jetdiff in Claude')
+    await page.goto('./mcp-apps')
+    await expect(page).toHaveTitle(/^jetdiff in Claude, ChatGPT/)
+    await expect(page.locator('h1')).toHaveText('jetdiff in your AI apps')
     for (const img of await page.locator('figure img').all()) await img.scrollIntoViewIfNeeded().then(() => expect.poll(() => img.evaluate((i) => i.complete && i.naturalWidth)).toBeGreaterThan(1000))
     expect(problems).toEqual([])
     expect(new URL(page.url()).origin).toBe(new URL(baseURL).origin)
@@ -59,16 +64,16 @@ test('the start page\'s Claude tab: the steps, the connector\'s URL with a copy 
     await expect(page.locator('#land-projects a[href="./claude"]').first()).toBeVisible()
     await expect(page.locator('.land-foot a[href="./claude"]')).toBeVisible()
     await page.locator('#land-claude a[href="./claude"]').evaluate((a) => a.click())
-    await expect(page).toHaveURL(/\/claude$/)
+    await expect(page).toHaveURL(/\/mcp-apps#claude$/)
 })
 
-test('jetdiff.com/mcp in a browser goes to /claude; MCP clients\' requests are answered as before', async ({page}) => {
+test('jetdiff.com/mcp in a browser goes to /mcp-apps; MCP clients\' requests are answered as before', async ({page}) => {
     await page.goto('./mcp')
-    await expect(page).toHaveURL(/\/claude$/)
-    await expect(page.locator('h1')).toHaveText('jetdiff in Claude')
+    await expect(page).toHaveURL(/\/mcp-apps$/)
+    await expect(page.locator('h1')).toHaveText('jetdiff in your AI apps')
     const html = await page.request.get('./mcp', {headers: {accept: 'text/html,application/xhtml+xml'}, maxRedirects: 0})
     expect(html.status()).toBe(302)
-    expect(new URL(html.headers().location).pathname).toBe('/claude')
+    expect(new URL(html.headers().location).pathname).toBe('/mcp-apps')
     // a client's GET asks for an event stream: no stream here, 405
     const stream = await page.request.get('./mcp', {headers: {accept: 'text/event-stream'}, maxRedirects: 0})
     expect(stream.status()).toBe(405)

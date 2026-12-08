@@ -3,6 +3,12 @@
 What changed in each version of jetdiff deployed to [jetdiff.com](https://jetdiff.com). The version is
 `package.json`'s; a new feature raises the minor number, a fix the patch number (0.x while jetdiff is young).
 
+## 0.11.1 — 2026-12-08
+
+- [jetdiff.com/mcp-apps](https://jetdiff.com/mcp-apps): how to add jetdiff in every app that shows its view in the chat
+  (Claude, ChatGPT, VS Code, Cursor, Goose, Codex), in Postman and MCPJam to try it, and in apps without in-chat views,
+  where it answers with a link. jetdiff.com/claude goes to its Claude part.
+
 ## 0.11.0 — 2026-12-08
 
 - A page on jetdiff in Claude, at [jetdiff.com/claude](https://jetdiff.com/claude): how to add jetdiff to Claude as a

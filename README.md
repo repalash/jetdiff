@@ -348,7 +348,7 @@ jetdiff is also an [MCP App](https://modelcontextprotocol.io/extensions/apps/ove
 it lets Claude open any GitHub pull request, commit, compare, branch, folder, file or repository in jetdiff's viewer,
 right in the conversation, or its own change before it commits it. Ask, for example, *"Open repalash/threepipe#193 in
 jetdiff"*, *"Show me this PR's diff"* with a link, or *"Show me your change in jetdiff before you push"*. For people
-adding it: [jetdiff.com/claude](https://jetdiff.com/claude) (also the start page's Claude tab).
+adding it, in Claude and in the other apps that show MCP Apps (ChatGPT, VS Code, Cursor, Goose, Codex): [jetdiff.com/mcp-apps](https://jetdiff.com/mcp-apps) (also the start page's Claude tab).
 
 **Add it to Claude** (any plan; on the Free plan, one custom connector):
 
