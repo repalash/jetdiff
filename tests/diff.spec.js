@@ -135,10 +135,17 @@ test('GitHub links to a range of a pull request and to a two-dot compare open wh
     const parsed = await page.evaluate(([a, b]) => import('/js/github.js').then((g) => [
         `https://github.com/o/r/pull/5/files/${a}..${b}`, `https://github.com/o/r/pull/5/changes/${a}..${b}`, `https://github.com/o/r/pull/5/files/${a}`,
         'https://github.com/o/r/compare/main..dev', 'https://github.com/o/r/compare/v1.2...v1.3',
+        // GitHub's other pages of a file or folder, and a file's raw text
+        'https://github.com/o/r/edit/main/CLAUDE.md', 'https://github.com/o/r/blame/dev/src/a.ts', 'https://github.com/o/r/raw/main/a.txt',
+        'https://github.com/o/r/delete/main/a.txt', 'https://github.com/o/r/new/main/docs', 'https://raw.githubusercontent.com/o/r/main/src/a.ts',
+        'https://raw.githubusercontent.com/o/r/refs/heads/dev/a.txt',
     ].map((u) => g.targetToParams(g.parseTarget(u)).toString())), [a, b])
     expect(parsed).toEqual([
         `pr=o%2Fr%2F5&commit=${a}..${b}`, `pr=o%2Fr%2F5&commit=${a}..${b}`, `pr=o%2Fr%2F5&commit=${a}`,
         'compare=o%2Fr%2Fmain..dev', 'compare=o%2Fr%2Fv1.2...v1.3',
+        'blob=o%2Fr%2Fmain%2FCLAUDE.md', 'blob=o%2Fr%2Fdev%2Fsrc%2Fa.ts', 'blob=o%2Fr%2Fmain%2Fa.txt',
+        'blob=o%2Fr%2Fmain%2Fa.txt', 'tree=o%2Fr%2Fmain%2Fdocs', 'blob=o%2Fr%2Fmain%2Fsrc%2Fa.ts',
+        'blob=o%2Fr%2Fdev%2Fa.txt',
     ])
     expect(await page.evaluate(() => import('/js/github.js').then((g) => g.targetToParams(g.paramsToTarget(new URLSearchParams('compare=o/r/main..dev'))).toString())))
         .toBe('compare=o%2Fr%2Fmain..dev')

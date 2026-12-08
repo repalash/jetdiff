@@ -3,6 +3,11 @@
 What changed in each version of jetdiff deployed to [jetdiff.com](https://jetdiff.com). The version is
 `package.json`'s; a new feature raises the minor number, a fix the patch number (0.x while jetdiff is young).
 
+## 0.9.1 — 2026-12-08
+
+- More GitHub links open: a file's Edit, Blame, Raw and Delete pages (`…/edit/main/README.md`) and raw.githubusercontent.com
+  links open the file, and New File's page (`…/new/main/docs`) the folder, on jetdiff.com and in Claude.
+
 ## 0.9.0 — 2026-12-08
 
 - jetdiff in Claude keeps your **Always allow**. Until now, each update of jetdiff made Claude ask again. After this

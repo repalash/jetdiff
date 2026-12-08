@@ -92,7 +92,7 @@ place:
 | `?branch=owner/repo/feature/x` | a branch, with all its files (the name is the rest of the path, slashes too) |
 | `?branch=owner/repo/main&file=src/a.ts` | a branch, at a file (or a folder, open in the tree) |
 | `?repo=owner/repo` | a repository: its default branch (also `jetdiff.com/owner/repo`, and `owner/repo` on the start page) |
-| `jetdiff.com/owner/repo/pull/123` | a GitHub link with `github.com` replaced: pull requests (also `…/files/<sha1>..<sha2>`), commits, compares, and branches (`…/tree/<branch>[/<path>]`, `…/blob/<branch>/<path>`) |
+| `jetdiff.com/owner/repo/pull/123` | a GitHub link with `github.com` replaced: pull requests (also `…/files/<sha1>..<sha2>`), commits, compares, and branches (`…/tree/<branch>[/<path>]`, `…/blob/<branch>/<path>`, and a file's `…/edit/`, `…/blame/`, `…/raw/` pages; raw.githubusercontent.com links too) |
 | `?folder=name` | a folder opened in this tab (`&with=other`: compared with another); elsewhere, the start page asks for it again (Local folders) |
 
 A GitHub tree or blob link does not say where the branch name ends and the path starts (`tree/feature/x/src`): as on

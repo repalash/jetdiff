@@ -9,6 +9,8 @@ import {shortSha} from './util.js'
  */
 export function parseTarget(input) {
     let s = (input || '').trim()
+    // a file's raw text names the file at its branch, as its blob does
+    s = s.replace(/^(?:https?:\/\/)?raw\.githubusercontent\.com\/([^/\s]+)\/([^/\s]+)\/(?:refs\/(?:heads|tags)\/)?/i, 'https://github.com/$1/$2/blob/')
     if (/github\.com\//i.test(s)) s = s.replace(/[?#].*$/, '')
     const sha = '[0-9a-f]{7,40}'
     // a commit of the pull request, or (Files changed) a range of its commits
@@ -18,10 +20,12 @@ export function parseTarget(input) {
     if (m) return {type: 'commit', owner: m[1], repo: m[2], sha: m[3]}
     m = s.match(/github\.com\/([^/\s]+)\/([^/\s]+)\/compare\/(.+?)(\.{2,3})(.+)$/i)
     if (m) return compareTarget(m[1], m[2], decodeURIComponent(m[3]), m[4], decodeURIComponent(m[5]))
-    m = s.match(/github\.com\/([^/\s]+)\/([^/\s]+)\/(tree|blob)\/(.+?)\/?$/i)
+    // GitHub's other pages of a file (its editor, blame, raw text, deletion) name it as its blob does; New File, a folder
+    m = s.match(/github\.com\/([^/\s]+)\/([^/\s]+)\/(tree|blob|edit|blame|raw|delete|new)\/(.+?)\/?$/i)
     if (m) {
         const spec = m[4].split('/').map((p) => { try { return decodeURIComponent(p) } catch { return p } }).join('/')
-        return {type: 'branch', owner: m[1], repo: m[2], spec, kind: m[3].toLowerCase()}
+        const page = m[3].toLowerCase()
+        return {type: 'branch', owner: m[1], repo: m[2], spec, kind: page === 'tree' || page === 'new' ? 'tree' : 'blob'}
     }
     // a repository: its default branch, as GitHub shows it
     m = s.match(/github\.com\/([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/i) || s.match(/^([\w.-]+)\/([\w.-]+)$/)
