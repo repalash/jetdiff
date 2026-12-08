@@ -54,7 +54,7 @@ export const icons = {
 
 // [text, background, foreground]
 const TS = ['TS', '#3c7ad3', '#fff'], JS = ['JS', '#d9b45a', '#2b2b2b'], MARKUP = ['<>', null, '#e2803d']
-const GL = ['GL', '#5d6b7a', '#fff'], YAML = ['Y', null, '#d1677a']
+const GL = ['GL', '#5d6b7a', '#fff'], YAML = ['Y', null, '#d1677a'], FS = ['F#', '#378bba', '#fff'], RAZOR = ['@', null, '#6a51b3']
 const BADGES = {
     ts: TS, mts: TS, cts: TS, tsx: JS, js: JS, mjs: JS, cjs: JS, jsx: JS,
     json: ['{}', null, '#d9b45a'], css: ['#', null, '#5a9bd6'], scss: ['#', null, '#c76394'], less: ['#', null, '#5a9bd6'],
@@ -65,6 +65,10 @@ const BADGES = {
     toml: ['T', null, '#9da5ab'], lock: ['🔒', null, '#9da5ab'], vue: ['V', null, '#41b883'], c: ['C', '#5a6fb3', '#fff'],
     cpp: ['C+', '#5a6fb3', '#fff'], h: ['H', '#7a6fb3', '#fff'], cs: ['C#', '#6a51b3', '#fff'], rb: ['RB', '#b33a3a', '#fff'],
     php: ['PHP', '#6b7bb3', '#fff'], swift: ['SW', '#e0643a', '#fff'], sql: ['SQL', null, '#d9b45a'],
+    // .NET (a .fs is F# or a fragment shader, so it has none)
+    fsx: FS, fsi: FS, vb: ['VB', '#4d6fb3', '#fff'], razor: RAZOR, cshtml: RAZOR, vbhtml: RAZOR, csproj: MARKUP,
+    fsproj: MARKUP, vbproj: MARKUP, props: MARKUP, targets: MARKUP, xaml: MARKUP, axaml: MARKUP, resx: MARKUP, nuspec: MARKUP,
+    config: MARKUP, sln: ['SLN', null, '#a387d6'],
 }
 const IMAGE = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'ico', 'bmp'])
 const IMAGE_ICON = `<span class="fi fi-glyph" style="color:#a387d6">${svg('<rect x="2.5" y="3" width="11" height="10" rx="1"/><circle cx="6" cy="6.5" r="1.2"/><path d="M3 12l3.5-3.5 2.5 2.5 2-2 2.5 2.5"/>')}</span>`

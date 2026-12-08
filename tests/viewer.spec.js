@@ -75,6 +75,24 @@ test('⌘S is never the browser\'s Save Page; the selection shows over a change\
     expect(await sel.evaluate((el) => [getComputedStyle(el).zIndex, getComputedStyle(el.closest('.view-overlays')).isolation])).toEqual(['1', 'isolate'])
 })
 
+test('.NET files have their languages: MSBuild projects as XML, Visual Basic, Razor, and a .fs as F# or, with a shader\'s marks, GLSL', async ({page}) => {
+    const files = {
+        'App.csproj': ['<Project Sdk="Microsoft.NET.Sdk">\n</Project>\n', 'XML'],
+        'Program.fs': ['module Program\n[<EntryPoint>]\nlet main args = 0\n', 'F#'],
+        'shaders/blur.fs': ['#version 300 es\nprecision highp float;\nvoid main() {}\n', 'GLSL'],
+        'Module1.vb': ['Module Module1\nEnd Module\n', 'Visual Basic'],
+        'Pages/Index.razor': ['@page "/"\n<h1>Hi</h1>\n', 'Razor'],
+    }
+    const {url} = fakePr(page.github, 943, Object.entries(files).map(([filename, [text]]) => ({filename, status: 'added', new: text, additions: 2, deletions: 0})))
+    await page.goto(url)
+    await ready(page)
+    for (const [path, [, name]] of Object.entries(files)) {
+        await page.locator(`.tr-file[data-file="${path}"]`).click()
+        await ready(page)
+        await expect(page.locator('#st-lang > span:last-child')).toHaveText(name)
+    }
+})
+
 test('shows a changed Markdown file as a rich diff, and as code', async ({page}) => {
     await page.goto(`./?pr=${PR}&file=website/package/plugin-cloud.md`)
     await ready(page)

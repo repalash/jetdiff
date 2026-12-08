@@ -279,25 +279,41 @@ const EXT = {
     ps1: 'powershell', bat: 'bat', r: 'r', scala: 'scala', ex: 'elixir', exs: 'elixir', erl: 'erlang', hs: 'haskell',
     clj: 'clojure', zig: 'zig', nix: 'nix', astro: 'astro', prisma: 'prisma', diff: 'diff', patch: 'diff', csv: 'csv',
     lock: 'yaml', txt: 'txt',
+    // .NET: F# (.fs is a fragment shader too: languageForPath tells them apart by the text), Visual Basic, Razor, and the
+    // XML of MSBuild projects, XAML, resources, NuGet specs and *.config
+    fsx: 'fsharp', fsi: 'fsharp', vb: 'vb', razor: 'razor', cshtml: 'razor', vbhtml: 'razor', csproj: 'xml',
+    fsproj: 'xml', vbproj: 'xml', props: 'xml', targets: 'xml', xaml: 'xml', axaml: 'xml', resx: 'xml', nuspec: 'xml',
+    config: 'xml', manifest: 'xml', sln: 'txt',
 }
+// a fragment shader's marks (GLSL's version, precision, uniforms, its entry point): a .fs without them is F#
+// path -> the language a .fs file's text showed (languageForPath)
+const sniffed = new Map()
+const GLSL_MARKS = /^\s*(#version\b|precision\s+(lowp|mediump|highp)\b|(uniform|varying|attribute)\s|layout\s*\()|\bgl_Frag|\bvoid\s+main\s*\(/m
 const NAMES = {
     dockerfile: 'docker', makefile: 'make', 'cmakelists.txt': 'cmake', '.gitignore': 'txt', '.npmignore': 'txt',
     '.env': 'dotenv', '.editorconfig': 'ini', '.gitattributes': 'txt', 'package-lock.json': 'json', '.babelrc': 'json',
     '.eslintrc': 'json', '.prettierrc': 'json', license: 'txt', notice: 'txt',
 }
 
-/** The Shiki language for a file name, or 'txt'. */
-export function languageForPath(path) {
+/** The Shiki language for a file name, or 'txt'; `text`, the file's, where an extension names two languages (.fs). */
+export function languageForPath(path, text) {
     const name = path.split('/').pop().toLowerCase()
     if (NAMES[name]) return NAMES[name]
     if (name.startsWith('dockerfile')) return 'docker'
     if (name.startsWith('.env')) return 'dotenv'
     const ext = name.includes('.') ? name.split('.').pop() : ''
+    if (ext === 'fs') {
+        // what the text showed, kept for the file's other lookups (its label, Go to Declaration), which have no text
+        if (typeof text === 'string') sniffed.set(path, GLSL_MARKS.test(text.slice(0, 20000)) ? 'glsl' : 'fsharp')
+        const id = sniffed.get(path)
+        if (id) return aliases.has(id) ? id : 'txt'
+    }
     const id = EXT[ext] || aliases.get(ext)
     return id && (id === 'txt' || aliases.has(id)) ? id : 'txt'
 }
 
-const LANG_NAMES = {typescript: 'TypeScript', tsx: 'TypeScript JSX', javascript: 'JavaScript', jsx: 'JavaScript JSX', txt: 'Plain text', glsl: 'GLSL', json: 'JSON', markdown: 'Markdown'}
+const LANG_NAMES = {typescript: 'TypeScript', tsx: 'TypeScript JSX', javascript: 'JavaScript', jsx: 'JavaScript JSX', txt: 'Plain text', glsl: 'GLSL', json: 'JSON', markdown: 'Markdown',
+    csharp: 'C#', fsharp: 'F#', vb: 'Visual Basic', xml: 'XML'}
 export function languageName(id) {
     return LANG_NAMES[id] || id.charAt(0).toUpperCase() + id.slice(1)
 }
@@ -334,6 +350,7 @@ const COMMENT_GROUPS = [
     [[null, ['(*', '*)']], 'ocaml'],
     [['REM'], 'bat'],
     [["'"], 'vb'],
+    [[null, ['@*', '*@']], 'razor'],
     [['"'], 'viml'],
     [['!'], 'fortran-free-form'],
 ]

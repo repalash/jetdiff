@@ -3,6 +3,12 @@
 What changed in each version of jetdiff deployed to [jetdiff.com](https://jetdiff.com). The version is
 `package.json`'s; a new feature raises the minor number, a fix the patch number (0.x while jetdiff is young).
 
+## 0.12.1 — 2026-12-08
+
+- .NET files are highlighted: MSBuild projects (`.csproj`, `.fsproj`, `.vbproj`, `.props`, `.targets`), XAML, resources,
+  NuGet specs and `*.config` as XML; Visual Basic; Razor (`.razor`, `.cshtml`); and F#. A `.fs` file is F#, or GLSL
+  when it reads as a fragment shader.
+
 ## 0.12.0 — 2026-12-08
 
 - The start page lists your repositories too, when you are signed in or have a token: the ones you pushed to last, with

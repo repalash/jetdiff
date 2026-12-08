@@ -631,7 +631,7 @@ class Viewer {
     /** A pair of models for a file, highlighted; the models before go once the new ones show. */
     async _models(f, orig, mod) {
         const monaco = this.monaco
-        const lang = await ensureLanguage(monaco, languageForPath(f.path))
+        const lang = await ensureLanguage(monaco, languageForPath(f.path, mod.text || orig.text))
         const uri = (side) => monaco.Uri.parse(`jd-${side}://${this.fileId}/${f.path.split('/').map(encodeURIComponent).join('/')}`)
         this.retired.push(...this.models)
         this.models = [monaco.editor.createModel(orig.text, lang, uri('a')), monaco.editor.createModel(mod.text, lang, uri('b'))]
@@ -900,7 +900,7 @@ class Viewer {
 
     async _showFile(f, c, id, at) {
         const monaco = this.monaco
-        const lang = await ensureLanguage(monaco, languageForPath(f.path))
+        const lang = await ensureLanguage(monaco, languageForPath(f.path, c.text))
         if (id !== this.fileId) return
         const ed = this._fileEditor()
         const before = ed.getModel()

@@ -2784,8 +2784,9 @@ async function openFileAt(i, push = true, keepScroll = false, land = 0) {
     }
 
     const monaco = state.monaco
-    const lang = await ensureLanguage(monaco, languageForPath(f.path))
+    const lang = await ensureLanguage(monaco, languageForPath(f.path, mod.text || orig.text))
     if (id !== state.fileLoadId) return
+    $('#st-lang').innerHTML = `${fileIcon(f.path)}<span>${esc(languageName(languageForPath(f.path)))}</span>`
     const old = [...state.models, ...state.shelfModels || []]
     state.shelfModels = null
     // a fresh URI per load: the previous models are disposed only after the new ones are shown
@@ -2890,7 +2891,8 @@ function readOnlyTag(f, c) {
 async function showBranchFile(f, c, id, keepScroll, roTag) {
     const {cs, monaco} = state
     const t = state.target
-    const lang = languageForPath(f.path)
+    const lang = languageForPath(f.path, c.text)
+    $('#st-lang').innerHTML = `${fileIcon(f.path)}<span>${esc(languageName(lang))}</span>`
     // a pull request's file it does not change (its Project tree): at its head, on its branch
     const ref = cs.branch ? cs.branch.name : cs.pr?.head.ref
     const blob = `https://github.com/${t.owner}/${t.repo}/blob/${cs.branch ? urlPath(cs.branch.name) : cs.headSha}/${urlPath(f.path)}`
@@ -4477,7 +4479,7 @@ async function showShelved(sel) {
     }
     const edit = currentEdit(f.path)
     const monaco = state.monaco
-    const lang = await ensureLanguage(monaco, languageForPath(f.path))
+    const lang = await ensureLanguage(monaco, languageForPath(f.path, c.text))
     if (id !== state.fileLoadId) return
     const uri = (side) => monaco.Uri.parse(`jd-shelf-${side}://${id}/${f.path.split('/').map(encodeURIComponent).join('/')}`)
     const shelved = monaco.editor.createModel(f.text, lang, uri('a'))
