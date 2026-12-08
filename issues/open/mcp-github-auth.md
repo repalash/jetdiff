@@ -107,3 +107,6 @@ state, the code, the access and refresh tokens) is sealed with a key derived per
 `MCP_TOKEN_KEY`, its audience in the authenticated data. The code holds GitHub's code and the refresh token GitHub's
 refresh token, which GitHub takes once.
 
+
+When sign-in is turned on, also say in `open_in_jetdiff`'s description (worker/mcp.js) that private repositories open once
+the user signed in on the connector: changing it makes users approve the tool again, so do it with the other changes.

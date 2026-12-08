@@ -3,6 +3,11 @@
 What changed in each version of jetdiff deployed to [jetdiff.com](https://jetdiff.com). The version is
 `package.json`'s; a new feature raises the minor number, a fix the patch number (0.x while jetdiff is young).
 
+## 0.10.2 — 2026-12-08
+
+- jetdiff in Claude: the tool's description says what it opens today, public repositories (a private one opens on
+  jetdiff.com). Claude asks once more to allow jetdiff after this update.
+
 ## 0.10.1 — 2026-12-08
 
 - A privacy policy at [jetdiff.com/privacy](https://jetdiff.com/privacy): what stays in your browser, what goes to
