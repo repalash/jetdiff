@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark light">
+    <title>Privacy · jetdiff</title>
+    <meta name="description" content="What jetdiff keeps, where your code goes, and what jetdiff's server sees: jetdiff.com, Sign in with GitHub and the jetdiff connector for Claude.">
+    <link rel="canonical" href="https://jetdiff.com/privacy">
+    <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+    <!-- the theme chosen in jetdiff, light or dark, before the page is drawn; with none chosen, the device's -->
+    <script src="/js/theme-boot.js"></script>
+    <style>
+        :root {
+            --bg: #2b2d30; --panel: #1e1f22; --border: #43454a; --fg: #dfe1e5; --strong: #ffffff; --dim: #a8abb2; --link: #6b9bfa;
+            color-scheme: dark;
+        }
+        @media (prefers-color-scheme: light) {
+            :root:not([data-theme="dark"]) { --bg: #f7f8fa; --panel: #ffffff; --border: #dfe1e5; --fg: #1e1f22; --strong: #000000; --dim: #5a5d6b; --link: #2b5bcc; color-scheme: light; }
+        }
+        :root[data-theme="light"] { --bg: #f7f8fa; --panel: #ffffff; --border: #dfe1e5; --fg: #1e1f22; --strong: #000000; --dim: #5a5d6b; --link: #2b5bcc; color-scheme: light; }
+        html { background: var(--bg); }
+        body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.6 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+        main { max-width: 760px; margin: 0 auto; padding: 32px 20px 64px; }
+        header { display: flex; align-items: center; gap: 10px; margin-bottom: 28px; }
+        header a { display: inline-flex; align-items: center; gap: 10px; color: var(--strong); font-weight: 600; font-size: 17px; text-decoration: none; }
+        header img { width: 28px; height: 28px; }
+        h1 { margin: 0 0 6px; color: var(--strong); font-size: 28px; line-height: 1.25; }
+        h2 { margin: 36px 0 10px; color: var(--strong); font-size: 19px; line-height: 1.3; }
+        h3 { margin: 22px 0 6px; color: var(--strong); font-size: 15.5px; }
+        p, ul { margin: 0 0 12px; }
+        ul { padding-left: 22px; }
+        li { margin: 4px 0; }
+        a { color: var(--link); }
+        code { font: 13px "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--panel); border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; }
+        .updated { color: var(--dim); margin: 0 0 20px; }
+        .summary { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 16px 20px; }
+        .summary p:last-child, .summary ul:last-child { margin-bottom: 0; }
+        table { width: 100%; border-collapse: collapse; margin: 8px 0 16px; font-size: 14px; }
+        th, td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+        th { color: var(--strong); font-weight: 600; }
+        .table { overflow-x: auto; }
+        footer { margin-top: 40px; padding-top: 16px; border-top: 1px solid var(--border); color: var(--dim); font-size: 14px; }
+        @media (max-width: 600px) { main { padding: 20px 16px 48px; } h1 { font-size: 24px; } }
+    </style>
+</head>
+<body>
+<main>
+    <header><a href="/"><img src="/icons/icon.svg" alt="" width="28" height="28">jetdiff</a></header>
+    <h1>Privacy</h1>
+    <p class="updated">Last updated: December 8, 2026</p>
+
+    <div class="summary">
+        <p><strong>In short.</strong> jetdiff is a code diff viewer that runs in your browser. It has no accounts, no ads and
+        no database: jetdiff's server stores nothing about you or your code.</p>
+        <ul>
+            <li>Your GitHub token, settings, edits and offline copies stay in your browser.</li>
+            <li>Code is read from GitHub by your browser, with your token. jetdiff's server is involved only when you sign
+            in, and, in Claude, when you have signed in on the connector.</li>
+            <li>jetdiff's server logs each request's method, path, status and duration, with no query and no IP address.
+            Cloudflare, which hosts jetdiff, counts page visits with its cookie-free Web Analytics.</li>
+        </ul>
+    </div>
+
+    <p>This page covers jetdiff.com (the web app), Sign in with GitHub, and the jetdiff connector for Claude
+    (<code>https://jetdiff.com/mcp</code>). jetdiff is open source: you can check everything below in
+    <a href="https://github.com/repalash/jetdiff">its code</a>.</p>
+
+    <h2>jetdiff.com, the app</h2>
+    <h3>What stays in your browser</h3>
+    <p>jetdiff keeps the following on your device, in your browser's storage for jetdiff.com. It is not sent to jetdiff.</p>
+    <ul>
+        <li>Your GitHub token, if you add one or sign in, and when it expires.</li>
+        <li>Your settings: the theme, the viewer, the keymap, the font size and the like.</li>
+        <li>Your recent projects, the files you marked Viewed, and the author and committer you set for commits.</li>
+        <li>Your edits that are not committed yet, shelved ones too.</li>
+        <li>Pull requests saved for offline use or opened before: GitHub's answers and file contents, offline packs you
+        import, and the app's own files, so that it works with no network.</li>
+        <li>Folders of your device that you open: jetdiff reads and saves them in the browser; they are never uploaded.</li>
+    </ul>
+    <p>To remove it: Sign out (or Remove token) on the start page offers to remove the data saved on this device and your
+    unpushed edits. Clearing your browser's data for jetdiff.com removes all of it.</p>
+
+    <h3>What goes to GitHub</h3>
+    <p>Your browser reads pull requests, commits, branches and files straight from GitHub's API
+    (<code>api.github.com</code>), with your token when you have one (without one, public repositories only). When you
+    commit or create a branch, your browser sends the change to GitHub. Avatars and images in Markdown load from where
+    they are hosted, usually GitHub. What GitHub does with this is covered by
+    <a href="https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement">GitHub's privacy statement</a>.</p>
+
+    <h2>Sign in with GitHub</h2>
+    <p>Sign in with GitHub uses jetdiff's GitHub App (<a href="https://github.com/apps/jetdiff-com">jetdiff-com</a>). GitHub
+    asks you to authorize it; it can read only what your GitHub account can, in the repositories the app is installed on.</p>
+    <ul>
+        <li>jetdiff's server exchanges GitHub's sign-in code for your tokens, as this needs the app's secret. It stores
+        neither.</li>
+        <li>The access token goes to your browser in the page address's fragment (which is never sent to a server) and
+        is kept in your browser, as a pasted token is.</li>
+        <li>The refresh token, which renews the access token, is kept in a secure, HttpOnly cookie that only jetdiff's
+        <code>/auth</code> address can read. It lasts as long as GitHub allows (up to 6 months), or until you sign out.</li>
+        <li>Signing out revokes your token at GitHub and removes the cookie. You can also revoke jetdiff in GitHub's
+        Settings, Applications, Authorized GitHub Apps.</li>
+    </ul>
+
+    <h2>The jetdiff connector for Claude</h2>
+    <p>When you add jetdiff as a connector in Claude, Claude calls jetdiff's server at <code>https://jetdiff.com/mcp</code>
+    to show code changes in your conversation.</p>
+    <h3>What Claude sends to jetdiff's server</h3>
+    <ul>
+        <li>The tool's arguments: a GitHub link to open, or the change Claude's agent wants to show you (files or a patch,
+        a title, and a file and line to open at).</li>
+        <li>jetdiff's server checks these (their size, and that a link is one it can open) and answers. It does not store
+        or log them: its log has the request's method, path, status and duration only.</li>
+    </ul>
+    <h3>The view in your conversation</h3>
+    <ul>
+        <li>The view runs inside Claude, in your browser or app. It loads jetdiff's code from jetdiff.com, and reads
+        GitHub from your device, as jetdiff.com does.</li>
+        <li>The change Claude's agent shows reaches the view through Claude; jetdiff's server does not receive it again.</li>
+        <li>Your edits in the view stay there while it is open. They go to Claude when you tap Send, or when Claude asks
+        the view for them with its tools. Where Claude supports it, the view also tells Claude which file and line you
+        are at and what you selected. None of this goes to jetdiff's server.</li>
+    </ul>
+    <h3>Signing in on the connector</h3>
+    <p>If you sign in with GitHub on the connector (to open private repositories in the conversation):</p>
+    <ul>
+        <li>jetdiff shows what Claude asks for before you go on to GitHub. Only Claude's own apps can sign in.</li>
+        <li>Your GitHub tokens are sealed (encrypted with AES-256-GCM, under a key only jetdiff's server has) into the
+        token Claude keeps for the connector. jetdiff stores nothing.</li>
+        <li>The view reads GitHub through jetdiff's server, with your GitHub access: only reads, only GitHub's API, and only
+        the addresses the viewer needs. Claude's model never sees your GitHub access, and the server does not keep or log
+        what it reads.</li>
+        <li>To stop it, remove the connector in Claude, or revoke jetdiff in GitHub's Settings, Applications, Authorized
+        GitHub Apps.</li>
+    </ul>
+    <p>What Claude does with your conversation is covered by <a href="https://www.anthropic.com/legal/privacy">Anthropic's
+    privacy policy</a>.</p>
+
+    <h2>jetdiff's server and its host</h2>
+    <p>jetdiff.com runs on <a href="https://www.cloudflare.com/">Cloudflare</a> (a Cloudflare Worker and Cloudflare's
+    static file hosting). Cloudflare handles every request to jetdiff.com, as any host does, under
+    <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare's privacy policy</a>.</p>
+    <ul>
+        <li><strong>Request logs.</strong> jetdiff's server writes one line per request: the method, the path, the status
+        and how long it took. No query (the part after <code>?</code>), no headers, no IP address. A GitHub-style
+        address (such as <code>/owner/repo/pull/1</code>) is logged as <code>/(github link)</code>, so that no repository
+        name is kept. Cloudflare's own request logs, which would hold full addresses, are turned off. The log is kept in
+        Cloudflare for up to 7 days, and only jetdiff's maintainer can read it, to find faults.</li>
+        <li><strong>Analytics.</strong> Cloudflare Web Analytics counts visits to jetdiff.com's pages and how fast they
+        load. It uses no cookies and does not follow you across sites. Its script sends Cloudflare the page's address,
+        which can name the repository you opened, the referring page and your browser. It does not run in the view
+        inside Claude.</li>
+        <li>No ads, no tracking cookies, and nothing sold or shared with anyone else.</li>
+    </ul>
+
+    <h2>Who gets what</h2>
+    <div class="table">
+        <table>
+            <thead><tr><th>Who</th><th>What</th><th>Why</th></tr></thead>
+            <tbody>
+                <tr><td>GitHub</td><td>Your requests for code, with your token; your commits</td><td>You asked to see or change it</td></tr>
+                <tr><td>Cloudflare</td><td>Every request to jetdiff.com; page visits (Web Analytics)</td><td>It hosts jetdiff</td></tr>
+                <tr><td>Anthropic (Claude)</td><td>What the view shows Claude: your edits when you send them or Claude reads them, where you are in the view</td><td>You use the connector</td></tr>
+                <tr><td>jetdiff's maintainer</td><td>The request log above, for up to 7 days</td><td>To find faults</td></tr>
+            </tbody>
+        </table>
+    </div>
+
+    <h2>Changes and contact</h2>
+    <p>When this page changes, its date above changes, and the change is in jetdiff's public history on GitHub.</p>
+    <p>Questions or requests about your data: write to <a href="mailto:palash@shaders.app">palash@shaders.app</a>. To report
+    a bug, you can also <a href="https://github.com/repalash/jetdiff/issues">open an issue on jetdiff's GitHub</a>.</p>
+
+    <footer><a href="/">jetdiff</a> · <a href="https://github.com/repalash/jetdiff">Source code (MIT)</a></footer>
+</main>
+</body>
+</html>

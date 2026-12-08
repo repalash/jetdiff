@@ -144,7 +144,8 @@ function applyContext(changes) {
     const full = ctx.displayMode === 'fullscreen'
     root.dataset.mode = full ? 'fullscreen' : 'inline'
     const modes = ctx.availableDisplayModes || []
-    $('full').hidden = !modes.includes(full ? 'inline' : 'fullscreen') || (mv.dataset.state === 'notice' && !full)
+    // the card has two actions, Show the diff and Open on jetdiff.com (MCP Apps' guidelines): no Full screen of its own
+    $('full').hidden = !modes.includes(full ? 'inline' : 'fullscreen') || (mv.dataset.state === 'notice' && !full) || layoutName() === 'card'
     $('full-on').toggleAttribute('hidden', full)
     $('full-off').toggleAttribute('hidden', !full)
     $('full').setAttribute('aria-label', full ? 'Exit full screen' : 'Full screen')

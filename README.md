@@ -207,7 +207,8 @@ read* and *Pull requests: read and write* (write is only for Viewed), and *Conte
 or a classic token with `repo`. The token stays in the browser's storage and is sent only to `api.github.com` (a
 token from Sign in with GitHub goes to this site once more, at sign-out, which revokes it at GitHub). Sign out and
 Remove token ask first, and can also remove the data saved on this device (saved pull requests, recents, Viewed marks,
-commit options; not the settings) and, separately, the edits not pushed yet.
+commit options; not the settings) and, separately, the edits not pushed yet. What jetdiff keeps and where your code goes:
+the [privacy policy](https://jetdiff.com/privacy).
 
 ### Branches
 
@@ -370,13 +371,15 @@ access. jetdiff saves and pushes nothing. If Claude changes more, it shows the f
 On a Team or Enterprise plan, an Owner adds it in **Organization settings → Connectors** (**Add**, then the custom
 connector, type **Web**), and members connect it from their own connectors.
 
-**What works.** Inline in the conversation, it is a card: the title, the files with their added and removed lines, and
-**Show the diff**, which goes full screen (or, in a chat with no full screen, shows the viewer in the card's place).
+**What works.** Inline in the conversation, it is a card: the title, one line of details, the first four files with
+their added and removed lines (and how many more), and two actions, **Show the diff**, which goes full screen (or, in a
+chat with no full screen, shows the viewer in the card's place), and Open on jetdiff.com.
 The viewer is drawn from jetdiff's own code, with one bar above the code as an IDE has: what is open on the left, as jetdiff.com's title bar says it (the repository, the number and title, a pull
 request's state; the title alone for Claude's own change), and on the right the diff's tools, **Open on jetdiff.com**
 (the same place, at the file shown, in a browser tab; Claude asks to confirm the link) and **Full screen** (Claude's
 side panel or full screen); each file's header is one line. On a phone, the bar is two rows, and the title is in the
-files' drawer. Then the changed files, as a tree,
+files' drawer. On a touch screen every button and row is at least 44px. The view's secondary text, links and buttons
+are a little stronger than IntelliJ's colors, for WCAG AA contrast. Then the changed files, as a tree,
 and IntelliJ's side-by-side viewer with its curved connectors (or the unified view), highlighted as on the site, with
 Next and Previous Difference (F7 and Shift+F7, and pressed again at the last difference, into the next file),
 Previous and Next File, and Collapse Unchanged Fragments. A branch, a folder, a file or a repository shows its files
@@ -448,7 +451,7 @@ added, so a connector added before 0.7.0 (without sign-in) has to be removed and
 - Only Claude's own apps may sign in (claude.ai, Desktop, mobile, Cowork, and Claude Code), by the client documents
   claude.ai publishes.
 
-**Security.** No page of jetdiff.com may be framed (`frame-ancestors 'none'`), and the view in the chat frames nothing:
+**Privacy and security.** What the connector sends and keeps: the [privacy policy](https://jetdiff.com/privacy). No page of jetdiff.com may be framed (`frame-ancestors 'none'`), and the view in the chat frames nothing:
 Claude runs it in a sandbox of its own origin for this server, under the Content Security Policy its resource asks
 for, which allows scripts, styles, fonts and images from jetdiff.com, connections to `api.github.com`, and nothing
 else. The site's files (the app's modules, styles and libraries) may be read by a page of any site (CORS, without
@@ -553,6 +556,12 @@ permissions *Contents: read and write*, *Pull requests: read and write* and *Met
 go in `wrangler.jsonc` (`GITHUB_CLIENT_ID`, `GITHUB_APP_SLUG`; jetdiff.com uses
 [jetdiff-com](https://github.com/apps/jetdiff-com)), and its client secret in the Worker's secret `GITHUB_CLIENT_SECRET`.
 Without them the site offers token pasting only.
+
+## Privacy
+
+jetdiff runs in your browser and stores nothing about you on its server; the [privacy policy](https://jetdiff.com/privacy)
+(`privacy.html`) says what stays in the browser, what goes to GitHub, what the server logs, and what the connector in
+Claude sends. Questions: palash@shaders.app.
 
 ## License
 

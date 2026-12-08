@@ -7,7 +7,7 @@
     "build": {
         "command": "node tools/build.mjs",
         "watch_dir": [
-            "index.html", "404.html", "style.css", "manifest.webmanifest", "robots.txt", "sitemap.xml", "og.png",
+            "index.html", "404.html", "privacy.html", "style.css", "manifest.webmanifest", "robots.txt", "sitemap.xml", "og.png",
             "docs", "js", "icons", "mcp", "sw.js", "worker", "package.json"
         ]
     },

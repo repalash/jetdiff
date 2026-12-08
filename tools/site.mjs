@@ -20,16 +20,16 @@ const HEADERS_MODULE = path.join(ROOT, 'worker/headers.js')
  * files the page loads (mcp/boot.js is written: mcpBoot()).
  */
 export const FILES = [
-    'index.html', '404.html', 'style.css', 'manifest.webmanifest', 'robots.txt', 'sitemap.xml', 'og.png',
+    'index.html', '404.html', 'privacy.html', 'style.css', 'manifest.webmanifest', 'robots.txt', 'sitemap.xml', 'og.png',
     'docs/hero.webp', 'docs/phone.webp', 'docs/welcome-light.webp', 'docs/welcome-dark.webp', 'js', 'icons', 'mcp',
 ]
 
 /**
  * What the service worker keeps of each release, fetched together at install (sw.js). The pages at the URLs Cloudflare's
- * asset server answers them at, with no redirect: index.html at ./, 404.html at ./404.
+ * asset server answers them at, with no redirect: index.html at ./, 404.html at ./404, privacy.html at ./privacy.
  */
 export const SHELL_FILES = [
-    './', './404', './style.css', './manifest.webmanifest', './docs/hero.webp', './docs/phone.webp', './docs/welcome-light.webp', './docs/welcome-dark.webp',
+    './', './404', './privacy', './style.css', './manifest.webmanifest', './docs/hero.webp', './docs/phone.webp', './docs/welcome-light.webp', './docs/welcome-dark.webp',
     './js/main.js', './js/github.js', './js/editor.js', './js/themes.js', './js/sbs.js', './js/tree.js', './js/icons.js',
     './js/log.js', './js/palette.js', './js/markdown.js', './js/tooltip.js', './js/steps.js', './js/offline.js', './js/util.js',
     './js/update.js', './js/redirect.js', './js/support.js', './js/keymap.js', './js/goto.js', './js/declarations.js', './js/typescript.js',
@@ -207,7 +207,7 @@ function mcpBoot() {
 /** The app's files the build writes in place of a copy: path -> their content. */
 export const WRITTEN = {'js/version.js': versionModule, 'js/theme-boot.js': themeBoot, 'mcp/boot.js': mcpBoot}
 
-const PAGES = {'./': 'index.html', './404': '404.html'}
+const PAGES = {'./': 'index.html', './404': '404.html', './privacy': 'privacy.html'}
 // a release's files as the site serves them
 const read = (f) => {
     const file = PAGES[f] || f.replace(/^\.\//, '')

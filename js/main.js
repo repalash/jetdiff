@@ -700,6 +700,7 @@ const learnHtml = () => `
                 <a class="land-link" href="${CHANGELOG_URL}" target="_blank" rel="noopener">What's new in ${esc(VERSION)} ${icons.external}</a>
                 <a class="land-link" href="${REPO_URL}" target="_blank" rel="noopener">Source code (MIT) ${icons.external}</a>
                 <a class="land-link" href="${REPO_URL}/issues" target="_blank" rel="noopener">Report an issue ${icons.external}</a>
+                <a class="land-link" href="./privacy">Privacy</a>
             </p>
         </section>
         ${shotHtml(true)}

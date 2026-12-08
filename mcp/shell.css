@@ -15,6 +15,13 @@
     --fg-dim: #818594; --bg-hover: #dfe1e5; --accent: #3574f0; --danger: #db3b4b;
     --sk-line: #ebecf0; --sk-added: #e9f4e5; --sk-changed: #e4ecfb;
 }
+/* WCAG AA in the view: IntelliJ's secondary text, links, red and primary buttons, a little stronger (4.5:1 and more on
+   the panels and the editor; IntelliJ's own are 2.9 to 4.5) */
+.mv { --fg-dim: #989ca4; --link: #6b9bfa; --danger: #e37575; --btn: #2f6ae6; }
+:root[data-theme="light"] .mv { --fg-dim: #676b78; --link: #2b5bcc; --danger: #c92a3a; --btn: #2f6ae6; }
+.mv .file-pos, .mv .md a { color: var(--link); }
+.mv .btn-primary { background: var(--btn); border-color: var(--btn); color: #ffffff; }
+.mv .btn-primary:hover { background: var(--btn); }
 html, body { margin: 0; height: 100%; background: transparent; }
 body { overflow: hidden; }
 [hidden] { display: none !important; }
@@ -43,20 +50,20 @@ html[data-mode="fullscreen"] .mv { height: 100vh; height: 100dvh; }
 .mv-pill[data-state="draft"] { background: #333333; color: #aaaaaa; }
 .mv-pill[data-state="merged"] { background: #33274a; color: #c3a6ff; }
 .mv-pill[data-state="closed"] { background: #4a2626; color: #f59a9a; }
-:root[data-theme="light"] .mv-pill[data-state="open"] { background: #dff3e4; color: #1a7f37; }
+:root[data-theme="light"] .mv-pill[data-state="open"] { background: #dff3e4; color: #116329; }
 :root[data-theme="light"] .mv-pill[data-state="draft"] { background: #ebecf0; color: #57606a; }
-:root[data-theme="light"] .mv-pill[data-state="merged"] { background: #efe6fd; color: #8250df; }
+:root[data-theme="light"] .mv-pill[data-state="merged"] { background: #efe6fd; color: #6639ba; }
 :root[data-theme="light"] .mv-pill[data-state="closed"] { background: #fde8e8; color: #cf222e; }
 .mv-act { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 28px; min-width: 28px;
     padding: 0 8px; border: 0; border-radius: 5px; background: none; color: var(--fg); font-size: 12px; white-space: nowrap; cursor: pointer; }
 .mv-act:hover { background: var(--bg-hover); }
-.mv-act:focus-visible, .mv-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.mv button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .mv-act.icon { padding: 0; }
 .mv-act svg { pointer-events: none; }
 /* Send: jetdiff's main action (style.css .btn-primary), as small as its buttons in a toolbar (.btn-small) */
-.mv-act.send { height: 26px; padding: 0 10px; margin-right: 4px; border-radius: 6px; background: var(--accent); color: var(--on-accent); font-weight: 500; }
+.mv-act.send { height: 26px; padding: 0 10px; margin-right: 4px; border-radius: 6px; background: var(--btn); color: #ffffff; font-weight: 500; }
 .mv-act.send svg { width: 14px; height: 14px; }
-.mv-act.send:hover { background: var(--accent); filter: brightness(1.1); }
+.mv-act.send:hover { background: var(--btn); filter: brightness(1.1); }
 .mv-act.send:disabled { background: none; color: var(--fg-dim); cursor: default; filter: none; }
 .mv-act svg { flex: none; }
 .mv-tools { flex: none; display: flex; min-width: 0; }
@@ -81,9 +88,20 @@ html[data-mode="fullscreen"] .mv { height: 100vh; height: 100dvh; }
 }
 /* the card's header is what is open (a link's project and reference, or the change's title); its body the details */
 .mv[data-layout="card"][data-state="ready"][data-source="link"] .mv-title { display: none; }
-@media (pointer: coarse) { .mv-bar { height: 44px; } .mv-act, .mv .tb-btn { min-width: 36px; height: 36px; } .mv-act.send { height: 32px; min-width: 0; } }
-/* a phone's two rows: 40px each, its buttons 36px (jetdiff's touch size) */
-@media (pointer: coarse) and (max-width: 599px) { .mv:not([data-layout="card"]) .mv-bar { height: auto; } .mv-tools .toolbar { height: 40px; } }
+/* a touch screen: every tap target at least 44px (MCP Apps' guidelines), in the bar, the files' drawer and the tree */
+@media (pointer: coarse) {
+    .mv-bar { height: 48px; }
+    .mv-act, .mv .tb-btn { min-width: 44px; height: 44px; }
+    .mv-act.send { height: 44px; min-width: 0; }
+    .mv { --row: 44px; }
+    .mv .side-head, .mv .side-tools { height: 48px; }
+}
+/* a phone's two rows: 48px each */
+@media (pointer: coarse) and (max-width: 599px) {
+    .mv:not([data-layout="card"]) .mv-bar { height: auto; }
+    .mv:not([data-layout="card"]) .mv-what { height: 48px; }
+    .mv-tools, .mv-tools .toolbar { height: 48px; }
+}
 
 /* a file's header: one line, the path once (cut from its start, so the file's name stays), the commits small */
 .mv-ide .sbs-head, .mv-ide .uni-head, .mv-ide .file-head { height: 24px; }
@@ -130,7 +148,7 @@ html[data-mode="fullscreen"] .mv { height: 100vh; height: 100dvh; }
 .mv-stat { flex: none; font-size: 12px; font-variant-numeric: tabular-nums; }
 .mv-add { color: var(--added); font-weight: 500; }
 .mv-del { color: var(--danger); font-weight: 500; }
-.mv-card-more { justify-content: center; color: var(--accent); font-size: 12.5px; min-height: 40px; }
+.mv-card-more { justify-content: center; color: var(--link); font-size: 12.5px; }
 .mv-card-empty { padding: 12px; color: var(--fg-dim); }
 .mv-card-actions { display: flex; }
 .mv-card-actions .btn { flex: 1; justify-content: center; height: 44px; font-size: 14px; }
@@ -175,5 +193,5 @@ html[data-mode="fullscreen"] .mv { height: 100vh; height: 100dvh; }
 .mv-notice-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 8px; }
 .mv-btn { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 14px; border-radius: 6px; border: 1px solid var(--border2);
     background: var(--bg-hover); cursor: pointer; white-space: nowrap; }
-.mv-btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 500; }
+.mv-btn.primary { background: var(--btn); border-color: var(--btn); color: #ffffff; font-weight: 500; }
 @media (pointer: coarse) { .mv-btn { height: 44px; } }

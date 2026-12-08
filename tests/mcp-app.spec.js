@@ -23,7 +23,12 @@ test('a pull request shows in the chat itself, under the strictest policy (no fr
     await shown(chat, {open: false})
     await expect(app.locator('#mv')).toHaveAttribute('data-layout', 'card')
     await expect(app.locator('.mv-card-title')).toHaveText(TITLE)
-    await expect(app.locator('.mv-card-file')).toHaveCount(5)
+    // a few data points (the title, one line, four files and how many more) and two actions: Show the diff, Open on jetdiff.com
+    await expect(app.locator('.mv-card-file')).toHaveCount(4)
+    await expect(app.locator('.mv-card-more')).toHaveText('and 1 more file')
+    await expect(app.locator('#full')).toBeHidden()
+    await expect(app.locator('#open')).toBeVisible()
+    await expect(app.locator('.mv-card-open')).toBeVisible()
     const height = (await received(page, 'ui/notifications/size-changed')).at(-1).params.height
     expect(height).toBeLessThan(600)
     expect(Math.abs(height - await app.locator('#mv').evaluate((el) => el.scrollHeight))).toBeLessThan(2)
@@ -114,11 +119,11 @@ test('a file at a line; Open on jetdiff.com asks the chat to open where the view
     await expect.poll(async () => (await received(page, 'ui/open-link')).at(-1).params.url).toBe('https://github.com/repalash/threepipe/pull/193')
 })
 
-test('Full screen asks the chat, and the viewer fills it; Exit goes back to the card; a chat without full screen has no button, and shows the viewer in the card\'s place', async ({page}) => {
+test('Show the diff asks the chat for full screen, and the viewer fills it; Exit goes back to the card; a chat without full screen has no button, and shows the viewer in the card\'s place', async ({page}) => {
     const chat = await openChat(page, {url: URL_193})
     await shown(chat, {open: false})
     const {app} = chat
-    await app.locator('#full').click()
+    await app.locator('.mv-card-open').click()
     await expect(app.locator('html')).toHaveAttribute('data-mode', 'fullscreen')
     await expect(app.locator('#mv')).toHaveAttribute('data-layout', 'full')
     await expect(app.locator('#full')).toHaveAttribute('aria-label', 'Exit full screen')
@@ -149,7 +154,7 @@ test('inline on a phone, a card: what the link opened and its files; Show the di
     await expect(app.locator('#title')).toBeHidden()
     await expect(app.locator('.mv-card-meta')).not.toContainText('#193')
     await expect(app.locator('.mv-card-meta')).toContainText('5 files changed')
-    await expect(app.locator('.mv-card-file')).toHaveCount(5)
+    await expect(app.locator('.mv-card-file')).toHaveCount(4)
     // as tall as the card, under the chat's cap; nothing wider than the phone
     const height = (await received(page, 'ui/notifications/size-changed')).at(-1).params.height
     expect(height).toBeLessThan(700)
@@ -159,14 +164,15 @@ test('inline on a phone, a card: what the link opened and its files; Show the di
     await expect(app.locator('#mv')).toHaveAttribute('data-layout', 'full')
     await expect(app.locator('.mv-view-uni.active .uni-head')).toContainText('plugins/cloud/tests/auth.test.ts')
     await expect(app.locator('.mv-loading')).not.toHaveClass(/\bon\b/)
-    // two rows (what is open with the actions, then the tools, 36px touch targets), the file's header one line: the
-    // code starts under 112px; the title is in the files' drawer
+    // two rows (what is open with the actions, then the tools, 44px touch targets), the file's header one line: the
+    // code starts under 128px; the title is in the files' drawer
     await expect(app.locator('#title')).toBeHidden()
-    expect(await app.locator('.mv-view-uni.active .monaco-editor').first().evaluate((el) => el.getBoundingClientRect().top)).toBeLessThan(112)
-    expect(await app.locator('.mv-next-diff').evaluate((el) => el.getBoundingClientRect().height)).toBe(36)
+    expect(await app.locator('.mv-view-uni.active .monaco-editor').first().evaluate((el) => el.getBoundingClientRect().top)).toBeLessThan(128)
+    for (const sel of ['.mv-next-diff', '#full', '.mv-drawer']) expect(await app.locator(sel).evaluate((el) => el.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44)
     await app.locator('.mv-drawer').click()
     await expect(app.locator('.mv-side')).toBeInViewport()
     await expect(app.locator('.mv-side-what')).toHaveText(`#193 ${TITLE}`)
+    for (const sel of ['.mv-tree .tr-file', '.mv-drawer-close', '.mv-expand']) expect(await app.locator(sel).first().evaluate((el) => el.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44)
     await app.locator('.mv-tree .tr-file[data-file="plugins/cloud/CHANGELOG.md"]').click()
     await expect(app.locator('.mv-side')).not.toBeInViewport()
     await expect(app.locator('.mv-pos')).toHaveText('3/5')

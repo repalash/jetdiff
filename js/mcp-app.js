@@ -33,8 +33,8 @@ const isFileKey = (e) => (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !e
 const THEMES = {dark: 'intellij-dark', light: 'intellij-light'}
 // Monaco's time for one diff (past it, a coarser diff), and how much longer before there is no answer at all
 const DIFF_TIME = 20000, DIFF_GRACE = 10000
-// the files a card lists before "and n more"
-const CARD_FILES = 5
+// the files a card lists before "and n more": a card shows a few data points (MCP Apps' guidelines)
+const CARD_FILES = 4
 const STATE_LABELS = {open: 'Open', draft: 'Draft', merged: 'Merged', closed: 'Closed'}
 // what the arrows into the new side say: it takes back the agent's or the commit's change
 const APPLY_TITLES = {R: 'Revert', L: 'Accept'}
