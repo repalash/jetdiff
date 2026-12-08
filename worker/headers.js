@@ -8,11 +8,11 @@ export const IMPORT_MAP_HASH = 'sha256-sr1wG3TDvNEMcbEfW3oiKKYq9///5w5gTYijhCYFQ
 // styles. Images: the site, the diff's own blob: and data: images, and any https image, as Markdown previews show remote
 // images. Connections go to the site, GitHub's API and avatars, and to the https sites snapshots and packs are opened
 // from (?snap=https://…, ?packs=…): any https host, which gives away nothing img-src does not already allow. Workers:
-// Monaco's from the site, and fflate's, which it starts from blob: URLs to unzip packs. Scripts: the site's, and
-// Cloudflare Web Analytics' beacon, which Cloudflare adds to jetdiff.com's pages (its reports go to an https host).
+// Monaco's from the site, and fflate's, which it starts from blob: URLs to unzip packs. Scripts: the site's only (no
+// analytics: a beacon a host adds to the pages does not run).
 export const CONTENT_SECURITY_POLICY = [
     "default-src 'none'",
-    `script-src 'self' '${IMPORT_MAP_HASH}' https://static.cloudflareinsights.com`,
+    `script-src 'self' '${IMPORT_MAP_HASH}'`,
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' https: data: blob:",
     "font-src 'self'",

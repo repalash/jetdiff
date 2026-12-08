@@ -6,3 +6,7 @@ script). The beacon (static.cloudflareinsights.com/beacon.min.js) reports the pa
 logs leave the query out on purpose (worker/index.js, `observability.logs.invocation_logs: false`). The privacy page says
 so. Options: turn Web Analytics off in the Cloudflare dashboard (the CSP's `static.cloudflareinsights.com` can go then),
 or keep it and accept that it holds the addresses.
+
+Closed: Web Analytics is off. The Content Security Policy no longer allows static.cloudflareinsights.com, so a beacon
+Cloudflare adds to the pages does not run, and the privacy page says there are no analytics. Turning off the zone's
+automatic setup in the Cloudflare dashboard also stops the tag being added.

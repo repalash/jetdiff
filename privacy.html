@@ -51,7 +51,7 @@
     <p class="updated">Last updated: December 8, 2026</p>
 
     <div class="summary">
-        <p><strong>In short.</strong> jetdiff is a code diff viewer that runs in your browser. It has no accounts, no ads and
+        <p><strong>In short.</strong> jetdiff is a code diff viewer that runs in your browser. It has no accounts, no analytics, no ads and
         no database: jetdiff's server stores nothing about you or your code.</p>
         <ul>
             <li>Your GitHub token, settings, edits and offline copies stay in your browser.</li>
@@ -133,11 +133,7 @@
         address (such as <code>/owner/repo/pull/1</code>) is logged as <code>/(github link)</code>, so that no repository
         name is kept. Cloudflare's own request logs, which would hold full addresses, are turned off. The log is kept in
         Cloudflare for up to 7 days, and only jetdiff's maintainer can read it, to find faults.</li>
-        <li><strong>Analytics, jetdiff.com's pages only.</strong> Cloudflare Web Analytics counts visits to jetdiff.com's
-        pages and how fast they load. It uses no cookies and does not follow you across sites. Its script sends Cloudflare
-        the page's address, which can name the repository you opened, the referring page and your browser. The connector's
-        view in Claude does not use it.</li>
-        <li>No ads, no tracking cookies, and nothing sold or shared with anyone else.</li>
+        <li>No analytics, no ads, no tracking cookies, and nothing sold or shared with anyone else.</li>
     </ul>
 
     <h2>Who gets what</h2>
@@ -146,7 +142,7 @@
             <thead><tr><th>Who</th><th>What</th><th>Why</th></tr></thead>
             <tbody>
                 <tr><td>GitHub</td><td>Your requests for code, with your token; your commits</td><td>You asked to see or change it</td></tr>
-                <tr><td>Cloudflare</td><td>Every request to jetdiff.com; page visits (Web Analytics)</td><td>It hosts jetdiff</td></tr>
+                <tr><td>Cloudflare</td><td>Every request to jetdiff.com</td><td>It hosts jetdiff</td></tr>
                 <tr><td>Anthropic (Claude)</td><td>What the view shows Claude: your edits when you send them or Claude reads them, where you are in the view</td><td>You use the connector</td></tr>
                 <tr><td>jetdiff's maintainer</td><td>The request log above, for up to 7 days</td><td>To find faults</td></tr>
             </tbody>

@@ -3,6 +3,10 @@
 What changed in each version of jetdiff deployed to [jetdiff.com](https://jetdiff.com). The version is
 `package.json`'s; a new feature raises the minor number, a fix the patch number (0.x while jetdiff is young).
 
+## 0.12.2 — 2026-12-08
+
+- No analytics: jetdiff.com runs no analytics script, and the privacy policy says so.
+
 ## 0.12.1 — 2026-12-08
 
 - .NET files are highlighted: MSBuild projects (`.csproj`, `.fsproj`, `.vbproj`, `.props`, `.targets`), XAML, resources,
