@@ -3,6 +3,14 @@
 What changed in each version of jetdiff deployed to [jetdiff.com](https://jetdiff.com). The version is
 `package.json`'s; a new feature raises the minor number, a fix the patch number (0.x while jetdiff is young).
 
+## 0.12.0 — 2026-12-08
+
+- The start page lists your repositories too, when you are signed in or have a token: the ones you pushed to last, with
+  their default branch and whether they are private or a fork. One opens with all its files, and the search finds them.
+- A pull request has a Project view beside Changes, as in IntelliJ: all the files of its branch, the ones it changes in
+  their colors. Open any file, edit it, and it commits with your other edits to the pull request's branch. Next File
+  stays within the changes, and a link keeps the view. In Claude too, in the files' panel.
+
 ## 0.11.0 — 2026-12-08
 
 - A page on jetdiff in Claude, at [jetdiff.com/claude](https://jetdiff.com/claude): how to add jetdiff to Claude as a

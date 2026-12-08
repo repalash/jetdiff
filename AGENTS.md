@@ -24,7 +24,7 @@ they are, and the build only copies them, with the libraries from `node_modules`
 
 | Path | What |
 | --- | --- |
-| `js/main.js` | the app: start page (IntelliJ's Welcome screen: Projects, Customize, Learn, Claude; the tab in `?tab=`), toolbar, panels, settings, edits and commits, branches (the branch popup, New Branch, New File), local folders (their views, saving, Compare with Folder: both sides edited, the list's copy and delete), applying a difference (the arrows' and the keys' targets), offline UI |
+| `js/main.js` | the app: start page (IntelliJ's Welcome screen: Projects with your repositories, Customize, Learn, Claude; the tab in `?tab=`), toolbar, panels (a pull request's Changes and Project, `&side=project`), settings, edits and commits, branches (the branch popup, New Branch, New File), local folders (their views, saving, Compare with Folder: both sides edited, the list's copy and delete), applying a difference (the arrows' and the keys' targets), offline UI |
 | `js/github.js`, `js/targets.js` | GitHub API, snapshots and packs as a data source (or, in the MCP App's view signed in on its connector, through the server's GitHub tool: `setTransport`); the target URLs (`?folder=` too), parsed in `js/targets.js`, which the Worker imports too (no browser API there) |
 | `js/folder.js` | local folders as a data source: the File System Access API (read and write) or a webkitdirectory input (a read-only copy), the edits' saving, and two folders compared |
 | `js/sbs.js` | the side-by-side viewer (two editors, connectors, the apply arrows and the folds' waves in the gutter) |

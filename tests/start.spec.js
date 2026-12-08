@@ -140,6 +140,38 @@ test('signed in, your open pull requests are listed with the recents', async ({p
     await expect(page.locator('.land-who')).toContainText('GitHub token saved')
 })
 
+test('signed in, your repositories are listed too: each opens its Project tree; the search finds them', async ({page}) => {
+    await page.addInitScript(() => localStorage.setItem('jd.token', 'test-token'))
+    const asked = []
+    page.github.handle(({path}) => {
+        if (path.startsWith('/search/issues')) return {total_count: 0, items: []}
+        if (!path.startsWith('/user/repos')) return
+        asked.push(path)
+        return [
+            {name: 'jetdiff', owner: {login: 'repalash'}, private: false, fork: false, default_branch: 'main', pushed_at: '2026-12-01T00:00:00Z'},
+            {name: 'secret-tool', owner: {login: 'me'}, private: true, fork: false, default_branch: 'dev', pushed_at: '2026-11-01T00:00:00Z'},
+            {name: 'three.js', owner: {login: 'me'}, private: false, fork: true, default_branch: 'master', pushed_at: '2026-10-01T00:00:00Z'},
+        ]
+    })
+    await page.goto('./')
+    const repos = page.locator('.land-group[data-group="repos"]')
+    await expect(repos.locator('h3')).toHaveText('Your repositories 3')
+    await expect(repos.locator('.li-title')).toHaveText(['jetdiff', 'secret-tool', 'three.js'])
+    await expect(repos.locator('.land-open').first()).toHaveAttribute('href', '?repo=repalash/jetdiff')
+    await expect(repos.locator('.land-item').nth(1).locator('.li-tag')).toHaveText(['dev', 'private'])
+    await expect(repos.locator('.land-item').nth(2).locator('.li-tag')).toHaveText(['master', 'fork'])
+    expect(new URLSearchParams(asked[0].split('?')[1]).get('sort')).toBe('pushed')
+    await page.locator('#land-search').fill('secret')
+    await expect(repos.locator('.land-item:visible')).toHaveCount(1)
+    await expect(repos.locator('.land-item:visible .li-title')).toHaveText('secret-tool')
+})
+
+test('without a token, no repositories are listed', async ({page}) => {
+    await page.goto('./')
+    await expect(page.locator('#land-body')).toBeVisible()
+    await expect(page.locator('.land-group[data-group="repos"]')).toHaveCount(0)
+})
+
 test('the tabs: Projects, Customize, Learn and Claude, with the arrow keys; Customize sets the theme', async ({page}) => {
     await page.goto('./')
     await page.locator('#land-tab-projects').focus()

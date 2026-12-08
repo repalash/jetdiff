@@ -1,5 +1,5 @@
 import {test, expect, PR, PR_BRANCH, fakeBranch, recorded} from './fixture.js'
-import {NO_LOCAL_NETWORK_CHECKS, openChat, received, shown} from './mcp-host.js'
+import {NO_LOCAL_NETWORK_CHECKS, callViewTool, openChat, received, shown} from './mcp-host.js'
 
 // The MCP App (mcp/app.html with js/mcp-app.js): jetdiff's viewer drawn in the chat's own sandbox, in the tests' strict
 // chat (tests/mcp-host.js): the page under the Content Security Policy its metadata asks for, written into a frame of
@@ -268,4 +268,44 @@ test('a card of more than five files lists four and how many more', async ({page
     await expect(chat.app.locator('#mv')).toHaveAttribute('data-layout', 'card', {timeout: 30000})
     await expect(chat.app.locator('.mv-card-file')).toHaveCount(4)
     await expect(chat.app.locator('.mv-card-more')).toHaveText('and 3 more files')
+})
+
+test('a pull request\'s Project tree in the view: its branch\'s files, its changes marked; a file it does not change edited on its own, among the edits', async ({page}) => {
+    const R = '/repos/repalash/threepipe', HEAD = recorded(`${R}/pulls/193`).head.sha
+    const tree = ['plugins/cloud/src/auth/CloudAuth.ts', 'plugins/cloud/tests/auth.test.ts', 'plugins/cloud/CHANGELOG.md', 'website/package/plugin-cloud.md', 'CHANGELOG.md', 'src/index.ts']
+    page.github.handle(({path}) => {
+        if (path === `${R}/git/trees/${HEAD}?recursive=1`) return {sha: 'root', truncated: false, tree: [
+            ...['plugins', 'plugins/cloud', 'plugins/cloud/src', 'plugins/cloud/src/auth', 'plugins/cloud/tests', 'website', 'website/package', 'src'].map((p) => ({path: p, type: 'tree', mode: '040000', sha: `t-${p}`})),
+            ...tree.map((p) => ({path: p, type: 'blob', mode: '100644', sha: `b-${p}`}))]}
+        if (path === `${R}/contents/src/index.ts?ref=${HEAD}`) return {raw: 'export const version = 1\n'}
+    })
+    const chat = await openChat(page, {url: URL_193})
+    const frame = await shown(chat)
+    const {app} = chat
+    await expect(app.locator('.mv-side-seg')).toBeVisible()
+    await expect(app.locator('.mv-seg-changes')).toHaveClass(/\bon\b/)
+    await app.locator('.mv-seg-project').click()
+    await expect(app.locator('.mv-seg-project')).toHaveClass(/\bon\b/)
+    await expect(app.locator('.mv-side-title')).toHaveText('Project')
+    await expect(app.locator('.mv-tree .tr-file[data-file="CHANGELOG.md"]')).toHaveClass(/st-modified/)
+    await expect(app.locator('.mv-tree .tr-file.sel')).toHaveAttribute('data-file', 'plugins/cloud/src/auth/CloudAuth.ts')
+    await expect(app.locator('.mv-pos')).toHaveText('1/5')
+    await app.locator('.mv-tree .tr-dir', {has: app.locator('.tn:text-is("src")')}).click()
+    await app.locator('.mv-tree .tr-file[data-file="src/index.ts"]').click()
+    await expect(app.locator('.mv-view-file.active')).toBeVisible()
+    await expect(app.locator('.mv-file-head')).toContainText('not changed')
+    await expect(app.locator('.mv-pos')).toHaveText('')
+    await frame.evaluate(() => {
+        const ed = window.monaco.editor.getEditors().find((e) => e.getContainerDomNode().closest('.mv-view-file') && e.getModel())
+        ed.setPosition({lineNumber: 1, column: 25})
+        ed.focus()
+    })
+    await page.keyboard.type(' // edited')
+    // its edit is among the edits the agent reads, against the pull request's head
+    await expect.poll(async () => (await callViewTool(page, 'jetdiff_get_edits')).text).toContain('+export const version = 1 // edited')
+    expect((await callViewTool(page, 'jetdiff_get_edits')).text).toContain('diff --git a/src/index.ts b/src/index.ts')
+    // and in the changes, as a modified file
+    await app.locator('.mv-seg-changes').click()
+    await expect(app.locator('.mv-tree .tr-file')).toHaveCount(6)
+    await expect(app.locator('.mv-tree .tr-file[data-file="src/index.ts"]')).toHaveClass(/st-modified/)
 })

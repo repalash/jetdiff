@@ -25,6 +25,8 @@ gets a message saying so.
   reference definitions); files with edits made here and not pushed are labelled too.
 - **Changed-files tree** grouped by directory, with Viewed checkboxes that sync with GitHub's own when signed in. As on
   GitHub, a file marked Viewed that changes afterwards (a new push) is not viewed any more.
+- **Project** beside **Changes** in a pull request, as in IntelliJ: all the files of its branch, the ones it changes in
+  their status colors; open and edit any of them, and commit them with the pull request's edits.
 - **Commits**: a log with a graph line; select a commit or a range to see only its changes.
 - **Timeline**: the description, comments and reviews with their inline threads, rendered as Markdown, with the
   reactions to the description and the comments (counts only: GitHub's summary does not say who reacted).
@@ -69,7 +71,9 @@ tabs and, at its foot, Sign in with GitHub or the token. **Projects** has the li
 Compare Folders… and More Actions (Download for Offline, Import Offline Pack, the token), over a search field and the
 lists IntelliJ shows as its recent projects, each with a colored badge: Recent (the pull requests, branches and
 repositories opened here; a right-click, the ⋮ or the menu key offers Open in New Tab, Copy Link and Remove from Recent,
-also ⌥⌫/Alt+Delete, with Undo), Your open pull requests (signed in), Available offline, and a snapshot's repositories.
+also ⌥⌫/Alt+Delete, with Undo), Your open pull requests and Your repositories (signed in, or with a token: the 100 pushed to
+last, yours, those you collaborate on and your organizations', each with its default branch, private or fork; one opens
+its Project tree), Available offline, and a snapshot's repositories.
 The search filters them as you type; ↓ goes into the list, ↑↓ move, Enter opens. Beside the lists (under them on a
 narrow screen), a panel says what jetdiff is, with a painting (public domain: Eugène Boudin's *Seascape with Open Sky* in a light theme, Martin Johnson Heade's *Point Judith, Rhode Island* in a dark one, both in the Cleveland Museum of Art's open access collection) and a screenshot. A first visit, with nothing to list,
 gets a welcome instead: the painting, what jetdiff is, the link field, examples, Open Folder… and Compare Folders…,
@@ -209,6 +213,15 @@ token from Sign in with GitHub goes to this site once more, at sign-out, which r
 Remove token ask first, and can also remove the data saved on this device (saved pull requests, recents, Viewed marks,
 commit options; not the settings) and, separately, the edits not pushed yet. What jetdiff keeps and where your code goes:
 the [privacy policy](https://jetdiff.com/privacy).
+
+### Project, in a pull request
+
+Beside Changes, a pull request has **Project** (the folder in the strip on the left; on a phone, Changes and Project over
+the files' tree): all the files of its head branch, as a branch shows them, the files the pull request changes in their
+status colors. A file it changes opens as its diff; any other opens on its own and is edited there, as a branch's file:
+once edited, it shows against the head, is listed in Changes too, and commits with the pull request's other edits to its
+branch (where you can push; a fork you cannot push to keeps its edits on the device). Next File and F7 past the last
+difference go through the changes only. The link keeps it (`&side=project`).
 
 ### Branches
 
@@ -365,7 +378,9 @@ removed lines (up to five, or four and how many more), **Show the diff**, which 
 **Open on jetdiff.com**. Full screen is jetdiff's viewer: the changed files as a tree, IntelliJ's side-by-side diff with
 its curved connectors (or the unified view), Next and Previous Difference (F7, Shift+F7), Previous and Next File, and
 Collapse Unchanged Fragments, in IntelliJ Dark or Light as Claude is dark or light. A branch, folder, file or repository
-shows its files and each file on its own. On a phone: the files in a drawer and the unified view, with buttons of 44px.
+shows its files and each file on its own. A pull request also has Project, over its files: all the files of its branch,
+its changes marked; a file it does not change opens on its own, editable, and its edits are read with the others. On a
+phone: the files in a drawer and the unified view, with buttons of 44px.
 
 The tool takes a GitHub link (`…/pull/123`, `…/commit/<sha>`, `…/compare/main...dev`, `…/tree/<branch>/<folder>`,
 `…/blob/<branch>/<file>#L10`, a file's edit, blame or raw page, a repository), `owner/repo#123`, `owner/repo` or a
