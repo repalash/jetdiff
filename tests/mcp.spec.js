@@ -5,7 +5,8 @@ import fs from 'node:fs'
 // The MCP server at /mcp (worker/mcp.js), asked as a client asks it, on wrangler dev: both eras of the protocol, the
 // tool, the MCP App's resource, and the transport's errors, CORS and Origin checks
 const {version} = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
-const APP = `ui://jetdiff/viewer-${version}.html`
+// the same from release to release: Claude keeps a user's Always allow for the tool as it is defined
+const APP = 'ui://jetdiff/viewer.html'
 const JSON_TYPES = {'content-type': 'application/json', accept: 'application/json, text/event-stream'}
 
 /** POSTs `body` to /mcp; `version` sets MCP-Protocol-Version. */
@@ -66,6 +67,8 @@ test('tools/list: open_in_jetdiff, read-only, with its MCP App; the view\'s GitH
     expect(tool.annotations).toMatchObject({readOnlyHint: true, destructiveHint: false})
     expect(tool._meta.ui.resourceUri).toBe(APP)
     expect(tool._meta['ui/resourceUri']).toBe(APP)
+    // nothing in the tools' definitions changes with a release, so Claude keeps the user's Always allow
+    expect(JSON.stringify(tools)).not.toContain(version)
 })
 
 test('resources: the MCP App\'s page, which loads jetdiff from this server\'s origin and reads GitHub\'s API, nothing else; served by Claude from the origin its URL names', async ({request, baseURL}) => {
@@ -78,15 +81,29 @@ test('resources: the MCP App\'s page, which loads jetdiff from this server\'s or
     const {result: {contents: [page]}} = await rpc(request, 'resources/read', {uri: APP})
     expect(page).toMatchObject({uri: APP, mimeType: 'text/html;profile=mcp-app', _meta: meta})
     expect(page.text).toMatch(/^<!doctype html>/)
-    expect(page.text).toContain(`version: '${version}'`)
-    // every URL at this server's origin: the chat writes the page into a document of its own origin
+    // a bootstrap that names nothing of a release (no version, no library's path): only the first script, at this
+    // server's origin, as the chat writes the page into a document of its own origin
     expect(page.text).not.toContain('JETDIFF_')
-    expect(page.text).toContain(`const ORIGIN = '${origin}'`)
-    expect(page.text).toContain(`<link rel="stylesheet" href="${origin}/style.css">`)
-    const map = JSON.parse(page.text.match(/<script type="importmap">([\s\S]*?)<\/script>/)[1])
-    expect(Object.values(map.imports).every((u) => u.startsWith(`${origin}/vendor/`))).toBe(true)
-    expect(map.imports['monaco-editor/']).toMatch(/\/vendor\/monaco-editor\/[\d.]+\/$/)
+    expect(page.text).not.toContain(version)
+    expect(page.text).not.toContain('/vendor/')
+    expect([...page.text.matchAll(/(?:src|href)="([^"]+)"/g)].map((m) => m[1])).toEqual([`${origin}/mcp/boot.js`])
     expect(page.text).not.toMatch(/<iframe/)
+    // the first script adds the libraries' import map (their versioned paths, relative to the site) and loads the shell
+    const boot = await (await request.get('/mcp/boot.js')).text()
+    const libraries = JSON.parse(boot.match(/var LIBRARIES = (.*)$/m)[1])
+    expect(libraries.imports['monaco-editor/']).toMatch(/^\.\/vendor\/monaco-editor\/[\d.]+\/$/)
+    expect(boot).toContain("at('mcp/shell.js')")
+    // the site's files are revalidated on every load: a chat that kept the bootstrap gets the current shell and viewer
+    for (const f of ['/mcp/boot.js', '/mcp/shell.js', '/mcp/shell.css', '/js/mcp-app.js']) {
+        const res = await request.get(f)
+        expect(res.status(), f).toBe(200)
+        expect(res.headers()['cache-control'], f).toBe('public, max-age=0, must-revalidate')
+        expect(res.headers()['etag'], f).toBeTruthy()
+        expect(res.headers()['access-control-allow-origin'], f).toBe('*')
+    }
+    // the page itself is the Worker's to give, not a file of the site
+    expect((await request.get('/mcp/app')).status()).toBe(404)
+    expect((await request.get('/mcp/app.html')).status()).toBe(404)
     // a host that kept an older tools/list asks for the page by its older name
     expect((await rpc(request, 'resources/read', {uri: 'ui://jetdiff/viewer-0.0.1.html'})).result.contents[0].text).toBe(page.text)
     expect(await rpc(request, 'resources/read', {uri: 'ui://other/page.html'})).toMatchObject({error: {code: -32002, data: {uri: 'ui://other/page.html'}}})

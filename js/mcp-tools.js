@@ -18,7 +18,7 @@ const TOOLS = [
         name: 'jetdiff_get_edits',
         title: 'Read the user\'s edits',
         description: 'The user\'s edits in the jetdiff view, as a unified diff against the content shown (git apply or patch -p1 in the repository\'s root), and the changes they took back with the arrows. '
-            + 'An empty result means no edits. The view saves and pushes nothing: apply the diff, commit and push yourself.',
+            + 'The view saves and pushes nothing: apply the diff, commit and push yourself.',
         inputSchema: {type: 'object', properties: {page: {type: 'integer', minimum: 1, description: 'The part to read of a diff too long for one result (the first is 1).'}}, additionalProperties: false},
         annotations: {readOnlyHint: true},
     },
@@ -37,6 +37,8 @@ const TOOLS = [
             required: ['path'],
             additionalProperties: false,
         },
+        // it only moves the view
+        annotations: {readOnlyHint: true},
     },
     {
         name: 'jetdiff_update',
@@ -54,6 +56,8 @@ const TOOLS = [
             },
             additionalProperties: false,
         },
+        // it changes only what the view shows, which the user then reviews
+        annotations: {readOnlyHint: false, destructiveHint: false},
     },
 ]
 
@@ -128,7 +132,9 @@ const TOOL_CALLS = {
     async jetdiff_get_edits(viewer, {page}) {
         const r = await viewer.editsReport()
         const against = viewer.content ? 'your version (the new side you gave, or your last jetdiff_update)' : `${viewer.label} as GitHub has it (its new side)`
-        if (!r.files) return text('')
+        if (!r.files) {
+            return text(`No edits: the user has changed nothing in the view${viewer.content ? ' since you opened it or last updated it' : ' since it opened'}.`)
+        }
         const whose = viewer.content ? 'your changes' : 'the changes'
         const n = r.takenBack.length
         const back = n ? `The user took back ${n === 1 ? `one of ${whose}` : `${n} of ${whose}`} (the old text is back, with the arrows or by hand):\n`
@@ -144,7 +150,7 @@ const TOOL_CALLS = {
     async jetdiff_show(viewer, {path, line, startLine, side}) {
         const done = await viewer.show({path, line, startLine, side})
         const where = `${path}${line ? startLine ? `, lines ${startLine}–${line} selected` : ` at line ${line}` : ''}${side === 'LEFT' ? ' of the old version' : ''}`
-        return text(done === 'card' ? `The view is a card on the user's phone: it opens ${where} when they open the diff.`
+        return text(done === 'card' ? `The view is a card in the conversation: it opens ${where} when they open the diff.`
             : done === 'later' ? `The view opens ${where} once it has loaded.` : `Showing ${where}.`)
     },
 

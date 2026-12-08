@@ -20,8 +20,8 @@ export default {
         if (path.startsWith('/auth/')) res = await auth(request, env, url)
         else if (path === '/mcp') res = await mcp(request, env, url, {signIn: SIGN_IN_PATHS.includes(path)})
         else if (path.startsWith('/oauth/') || path.startsWith('/.well-known/oauth-')) res = await oauth(request, env, url)
-        // the MCP App's page is read by the Worker only (mcp.js)
-        else if (path.startsWith('/mcp/')) res = new Response('Not found', {status: 404, headers: {'content-type': 'text/plain; charset=utf-8'}})
+        // the MCP App's page is read by the Worker only (mcp.js); its shell's files (mcp/boot.js, shell.js, shell.css) are served
+        else if (path === '/mcp/app' || path === '/mcp/app.html') res = new Response('Not found', {status: 404, headers: {'content-type': 'text/plain; charset=utf-8'}})
         else res = await asset(request, env)
         const headers = securityHeaders(res.headers.get('content-type'), request.headers.get('sec-fetch-dest') === 'document')
         // a page with a policy of its own (the sign-in's consent page) keeps it

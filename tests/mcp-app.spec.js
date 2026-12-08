@@ -1,5 +1,5 @@
 import {test, expect, PR, PR_BRANCH, fakeBranch, recorded} from './fixture.js'
-import {NO_LOCAL_NETWORK_CHECKS, openChat, received} from './mcp-host.js'
+import {NO_LOCAL_NETWORK_CHECKS, openChat, received, shown} from './mcp-host.js'
 
 // The MCP App (mcp/app.html with js/mcp-app.js): jetdiff's viewer drawn in the chat's own sandbox, in the tests' strict
 // chat (tests/mcp-host.js): the page under the Content Security Policy its metadata asks for, written into a frame of
@@ -8,12 +8,6 @@ test.use(NO_LOCAL_NETWORK_CHECKS)
 const URL_193 = `https://github.com/${PR.replace(/\/(\d+)$/, '/pull/$1')}`
 const TITLE = recorded('/repos/repalash/threepipe/pulls/193').title
 
-/** Waits until the viewer shows; returns its Frame. */
-async function shown({app, view}) {
-    await expect(app.locator('#mv')).toHaveAttribute('data-state', 'ready', {timeout: 30000})
-    await expect(app.locator('.mv-loading')).not.toHaveClass(/\bon\b/)
-    return view()
-}
 
 // the caret's line in the right side of the side-by-side viewer, or in the unified view
 const caret = (frame, sel = '.sbs-right') => frame.evaluate((s) => window.monaco.editor.getEditors().find((e) => e.getContainerDomNode().closest(s) && e.getModel())?.getPosition()?.lineNumber, sel)
@@ -24,8 +18,18 @@ test('a pull request shows in the chat itself, under the strictest policy (no fr
     const chat = await openChat(page, {url: URL_193})
     expect(chat.policy).toContain("worker-src 'none'")
     expect(chat.policy).toContain("frame-src 'none'")
-    const frame = await shown(chat)
     const {app} = chat
+    // inline, a card as tall as it is: what is open, its files, Show the diff
+    await shown(chat, {open: false})
+    await expect(app.locator('#mv')).toHaveAttribute('data-layout', 'card')
+    await expect(app.locator('.mv-card-title')).toHaveText(TITLE)
+    await expect(app.locator('.mv-card-file')).toHaveCount(5)
+    const height = (await received(page, 'ui/notifications/size-changed')).at(-1).params.height
+    expect(height).toBeLessThan(600)
+    expect(Math.abs(height - await app.locator('#mv').evaluate((el) => el.scrollHeight))).toBeLessThan(2)
+    // Show the diff: the viewer, full screen
+    const frame = await shown(chat)
+    await expect(app.locator('#mv')).toHaveAttribute('data-layout', 'full')
     await expect(app.locator('#title')).toHaveText(TITLE)
     await expect(app.locator('#pill')).toHaveText('Merged')
     // as jetdiff.com's title bar: the project, the number and title, the state
@@ -47,8 +51,6 @@ test('a pull request shows in the chat itself, under the strictest policy (no fr
     expect(await frame.evaluate(() => document.querySelectorAll('iframe').length)).toBe(0)
     // the modules came from jetdiff's origin, by the import map, to a page of the sandbox's origin
     expect(await frame.evaluate(() => [location.origin, document.querySelector('script[type=importmap]').textContent.includes('/vendor/monaco-editor/')])).toEqual(['https://sandbox.test', true])
-    // inline, as tall as an IDE needs and the chat allows
-    expect((await received(page, 'ui/notifications/size-changed')).at(-1).params.height).toBe(600)
 })
 
 test('Monaco\'s worker starts where the policy allows workers from blob:', async ({page}) => {
@@ -112,27 +114,32 @@ test('a file at a line; Open on jetdiff.com asks the chat to open where the view
     await expect.poll(async () => (await received(page, 'ui/open-link')).at(-1).params.url).toBe('https://github.com/repalash/threepipe/pull/193')
 })
 
-test('Full screen asks the chat, and the viewer fills it; Exit goes back inline; a chat without full screen has no button', async ({page}) => {
+test('Full screen asks the chat, and the viewer fills it; Exit goes back to the card; a chat without full screen has no button, and shows the viewer in the card\'s place', async ({page}) => {
     const chat = await openChat(page, {url: URL_193})
-    await shown(chat)
+    await shown(chat, {open: false})
     const {app} = chat
     await app.locator('#full').click()
     await expect(app.locator('html')).toHaveAttribute('data-mode', 'fullscreen')
     await expect(app.locator('#mv')).toHaveAttribute('data-layout', 'full')
     await expect(app.locator('#full')).toHaveAttribute('aria-label', 'Exit full screen')
     expect(await app.locator('#mv').evaluate((el) => el.getBoundingClientRect().height)).toBe(760)
+    await expect(app.locator('.mv-view-sbs.active')).toBeVisible()
     await app.locator('#full').click()
     await expect(app.locator('html')).toHaveAttribute('data-mode', 'inline')
+    await expect(app.locator('#mv')).toHaveAttribute('data-layout', 'card')
     expect((await received(page, 'ui/request-display-mode')).map((m) => m.params.mode)).toEqual(['fullscreen', 'inline'])
     const other = await page.context().newPage()
     const chat2 = await openChat(other, {url: URL_193}, {modes: ['inline']})
     await shown(chat2)
     await expect(chat2.app.locator('#full')).toBeHidden()
+    await expect(chat2.app.locator('#mv')).toHaveAttribute('data-layout', 'inline')
+    await expect(chat2.app.locator('.mv-view-sbs.active')).toBeVisible()
+    expect((await received(other, 'ui/notifications/size-changed')).at(-1).params.height).toBe(600)
 })
 
 test('inline on a phone, a card: what the link opened and its files; Show the diff goes full screen, unified, the files in a drawer @phone', async ({page}) => {
     const chat = await openChat(page, {url: URL_193}, {width: 390, maxHeight: 700, full: {width: 390, height: 700}, platform: 'mobile'})
-    await shown(chat)
+    await shown(chat, {open: false})
     const {app} = chat
     await expect(app.locator('#mv')).toHaveAttribute('data-layout', 'card')
     await expect(app.locator('.mv-card-title')).toHaveText(TITLE)
@@ -173,7 +180,7 @@ test('inline on a phone, a card: what the link opened and its files; Show the di
 
 test('a phone chat without full screen shows the viewer in the card\'s place @phone', async ({page}) => {
     const chat = await openChat(page, {url: URL_193}, {width: 390, maxHeight: 700, platform: 'mobile', modes: ['inline']})
-    await shown(chat)
+    await shown(chat, {open: false})
     const {app} = chat
     await app.locator('.mv-card-open').click()
     await expect(app.locator('#mv')).toHaveAttribute('data-layout', 'inline')
@@ -230,7 +237,7 @@ test('while it loads, jetdiff\'s outline; a viewer that cannot load says so and 
     await page.context().route('https://api.github.com/repos/repalash/threepipe/pulls/193', async (route) => { await held; await route.fallback() })
     const chat = await openChat(page, {url: URL_193})
     await expect(chat.app.locator('#mv')).toHaveAttribute('data-state', 'loading')
-    await expect(chat.app.locator('.mv-sk')).toBeVisible()
+    await expect(chat.app.locator('.mv-sk-card')).toBeVisible()
     await expect(chat.app.locator('#status')).toHaveText('Reading repalash/threepipe#193 from GitHub…')
     release()
     await shown(chat)
@@ -241,4 +248,10 @@ test('while it loads, jetdiff\'s outline; a viewer that cannot load says so and 
     await expect(blocked.app.locator('#notice-title')).toHaveText('jetdiff could not load here')
     await expect(blocked.app.locator('#notice-open')).toBeVisible()
     await expect(blocked.app.locator('#notice-retry')).toBeHidden()
+
+    // the bootstrap's first script blocked: the bootstrap says so itself
+    const third = await page.context().newPage()
+    await third.route('**/mcp/boot.js', (route) => route.abort())
+    const none = await openChat(third, {url: URL_193})
+    await expect(none.app.locator('#boot')).toHaveText(/^jetdiff could not load here/)
 })

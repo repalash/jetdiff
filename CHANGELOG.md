@@ -3,6 +3,15 @@
 What changed in each version of jetdiff deployed to [jetdiff.com](https://jetdiff.com). The version is
 `package.json`'s; a new feature raises the minor number, a fix the patch number (0.x while jetdiff is young).
 
+## 0.9.0 — 2026-12-08
+
+- jetdiff in Claude keeps your **Always allow**. Until now, each update of jetdiff made Claude ask again. After this
+  update, Claude asks once more: set Always allow again, and from then on it sticks through jetdiff's updates.
+- jetdiff in Claude opens as a card in the conversation on a computer too, as on a phone: the title, the changed files
+  with their added and removed lines, and **Show the diff**, which opens the diff full screen (or in the card's place,
+  where Claude has no full screen).
+- When you have changed nothing in the view and Claude asks for your edits, it is told so in plain words.
+
 ## 0.8.2 — 2026-12-08
 
 - jetdiff in Claude shows more code: one bar above it instead of three, with what is open on the left and the diff's

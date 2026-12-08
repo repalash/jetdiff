@@ -1,0 +1,179 @@
+/* The MCP App's shell (mcp/shell.js): the header bar, the outline shown while the viewer loads, the card's frame and
+   notices, in IntelliJ's colors until the viewer sets the theme's own. Loaded by mcp/boot.js from jetdiff's origin. */
+/* IntelliJ's colors (the viewer sets the theme's own on :root once it runs), for the header, the outline and notices */
+:root {
+    color-scheme: dark;
+    --bg: #2b2d30; --ed-bg: #1e1f22; --border: #1e1f22; --border2: #43454a; --fg: #dfe1e5; --fg-strong: #dfe1e5;
+    --fg-dim: #6f737a; --bg-hover: #3d3f42; --accent: #3574f0; --on-accent: #ffffff; --danger: #db5c5c;
+    --sk-line: #393b40; --sk-added: #294436; --sk-changed: #2b3a55;
+    --ui-font: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+    --h: 600px;
+}
+:root[data-theme="light"] {
+    color-scheme: light;
+    --bg: #f7f8fa; --ed-bg: #ffffff; --border: #ebecf0; --border2: #dfe1e5; --fg: #000000; --fg-strong: #000000;
+    --fg-dim: #818594; --bg-hover: #dfe1e5; --accent: #3574f0; --danger: #db3b4b;
+    --sk-line: #ebecf0; --sk-added: #e9f4e5; --sk-changed: #e4ecfb;
+}
+html, body { margin: 0; height: 100%; background: transparent; }
+body { overflow: hidden; }
+[hidden] { display: none !important; }
+
+.mv { display: flex; flex-direction: column; box-sizing: border-box; height: var(--h); background: var(--bg); color: var(--fg);
+    font: 13px/1.4 var(--ui-font); -webkit-font-smoothing: antialiased;
+    padding: var(--safe-top, 0) var(--safe-right, 0) var(--safe-bottom, 0) var(--safe-left, 0); }
+html[data-mode="fullscreen"] .mv { height: 100vh; height: 100dvh; }
+.mv button { font: inherit; color: inherit; }
+
+/* the header, one bar as an IDE's: what is open on the left, the diff's tools (the viewer's toolbar, moved here) and
+   the page's actions on the right; under 600px, the tools a second row */
+.mv-bar { flex: none; display: flex; align-items: center; gap: 4px; height: 40px; padding: 0 6px 0 10px; min-width: 0;
+    border-bottom: 1px solid var(--border); }
+.mv-logo { flex: none; width: 20px; height: 20px; margin-right: 6px; }
+/* what is open, as jetdiff.com's title bar says it: the project, then the reference and title, then the state */
+.mv-what { flex: 1; display: flex; align-items: center; gap: 10px; min-width: 0; }
+.mv-project { flex: none; max-width: 40%; color: var(--fg-strong); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mv-name { display: flex; align-items: baseline; gap: 6px; min-width: 0; flex: 0 1 auto; }
+.mv-ref { flex: none; color: var(--fg-dim); white-space: nowrap; }
+.mv-title { color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+/* with no project (the agent's own change), the title is what is open */
+.mv-project[hidden] + .mv-name .mv-title { color: var(--fg-strong); font-weight: 500; }
+.mv-pill { flex: none; font-size: 11px; padding: 1px 8px; border-radius: 10px; font-weight: 500; }
+.mv-pill[data-state="open"] { background: #1f3d2a; color: #8bd49c; }
+.mv-pill[data-state="draft"] { background: #333333; color: #aaaaaa; }
+.mv-pill[data-state="merged"] { background: #33274a; color: #c3a6ff; }
+.mv-pill[data-state="closed"] { background: #4a2626; color: #f59a9a; }
+:root[data-theme="light"] .mv-pill[data-state="open"] { background: #dff3e4; color: #1a7f37; }
+:root[data-theme="light"] .mv-pill[data-state="draft"] { background: #ebecf0; color: #57606a; }
+:root[data-theme="light"] .mv-pill[data-state="merged"] { background: #efe6fd; color: #8250df; }
+:root[data-theme="light"] .mv-pill[data-state="closed"] { background: #fde8e8; color: #cf222e; }
+.mv-act { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 28px; min-width: 28px;
+    padding: 0 8px; border: 0; border-radius: 5px; background: none; color: var(--fg); font-size: 12px; white-space: nowrap; cursor: pointer; }
+.mv-act:hover { background: var(--bg-hover); }
+.mv-act:focus-visible, .mv-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.mv-act.icon { padding: 0; }
+.mv-act svg { pointer-events: none; }
+/* Send: jetdiff's main action (style.css .btn-primary), as small as its buttons in a toolbar (.btn-small) */
+.mv-act.send { height: 26px; padding: 0 10px; margin-right: 4px; border-radius: 6px; background: var(--accent); color: var(--on-accent); font-weight: 500; }
+.mv-act.send svg { width: 14px; height: 14px; }
+.mv-act.send:hover { background: var(--accent); filter: brightness(1.1); }
+.mv-act.send:disabled { background: none; color: var(--fg-dim); cursor: default; filter: none; }
+.mv-act svg { flex: none; }
+.mv-tools { flex: none; display: flex; min-width: 0; }
+.mv-tools .toolbar { height: auto; padding: 0; gap: 2px; overflow: visible; }
+.mv-tools .diff-count { margin: 0 4px 0 6px; }
+.mv[data-layout="card"] .mv-tools, .mv:not([data-state="ready"]) .mv-tools { display: none; }
+/* between the diff's tools and the page's actions */
+.mv-tools + .mv-act:not([hidden]), .mv-tools + [hidden] + .mv-act:not([hidden]) { margin-left: 4px; }
+/* jetdiff's phone sizes (style.css) are for touch: a mouse in a narrow panel keeps the toolbar's own */
+@media (max-width: 760px) and (pointer: fine) { .mv .tb-btn { width: 28px; height: 28px; } }
+@media (max-width: 760px) { .mv-tools .toolbar { gap: 0; } }
+@media (max-width: 1100px) { .mv-tools .diff-count { display: none; } }
+@media (max-width: 599px) {
+    .mv-act:not(.send) .txt { display: none; }
+    .mv-act:not(.send) { padding: 0; }
+    /* two rows: what is open and the actions; the tools, the full width (the title is in the files' drawer) */
+    .mv:not([data-layout="card"]) .mv-bar { flex-wrap: wrap; height: auto; padding-bottom: 0; }
+    .mv:not([data-layout="card"]) .mv-what { height: 40px; }
+    .mv:not([data-layout="card"])[data-source="link"] .mv-title { display: none; }
+    .mv-tools { order: 9; flex: 1 0 100%; height: 40px; margin: 0 -6px 0 -10px; padding: 0 2px; border-top: 1px solid var(--border); }
+    .mv-tools .toolbar { flex: 1; }
+}
+/* the card's header is what is open (a link's project and reference, or the change's title); its body the details */
+.mv[data-layout="card"][data-state="ready"][data-source="link"] .mv-title { display: none; }
+@media (pointer: coarse) { .mv-bar { height: 44px; } .mv-act, .mv .tb-btn { min-width: 36px; height: 36px; } .mv-act.send { height: 32px; min-width: 0; } }
+/* a phone's two rows: 40px each, its buttons 36px (jetdiff's touch size) */
+@media (pointer: coarse) and (max-width: 599px) { .mv:not([data-layout="card"]) .mv-bar { height: auto; } .mv-tools .toolbar { height: 40px; } }
+
+/* a file's header: one line, the path once (cut from its start, so the file's name stays), the commits small */
+.mv-ide .sbs-head, .mv-ide .uni-head, .mv-ide .file-head { height: 24px; }
+.mv-ide .uni-head { padding: 0 8px; justify-content: center; }
+.mv-ide .uni-head > span { flex-wrap: nowrap; height: 20px; min-height: 0; }
+.mv-ide :is(.sbs-head, .uni-head, .file-head) .sha { font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.mv-ide :is(.sbs-head, .uni-head, .file-head) .path { direction: rtl; text-align: left; min-width: 0; }
+.mv-ide .uni-head .to { color: var(--fg-dim); }
+
+/* the change's title, in the files' drawer where the bar has no room for it */
+.mv-side-what { display: none; }
+@media (max-width: 599px) {
+    .mv-side-what { display: block; flex: none; padding: 2px 12px 8px; color: var(--fg-strong); font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+    .mv-side-what .ref { color: var(--fg-dim); font-weight: 400; }
+}
+
+.mv-stage { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--ed-bg); }
+.mv-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+/* the toolbar and the editors' headers on the panels' color, the code on the editor's, as on jetdiff.com */
+.mv-view > .mv-ide { flex: 1; min-height: 0; background: var(--bg); }
+/* a deleted file's one editor takes the width, as an added file's does (style.css keeps the left side at half) */
+.mv-ide .side { width: 280px; }
+@media (max-width: 1000px) { .mv-ide .side { width: 240px; } }
+
+/* the card, inline: what is open, its first files, and the diff in full screen */
+.mv-card { display: flex; flex-direction: column; gap: 12px; padding: 14px 14px 16px; background: var(--bg); }
+.mv-card-head { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.mv-card-title { color: var(--fg-strong); font-size: 16px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere;
+    display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.mv-card-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; color: var(--fg-dim); font-size: 12.5px; }
+.mv-card-meta > span { display: inline-flex; align-items: center; gap: 4px; }
+.mv-card-meta .ic { width: 14px; height: 14px; }
+.mv-sha { font-family: var(--code-font); color: var(--fg); }
+.mv-card-files { display: flex; flex-direction: column; border: 1px solid var(--border2); border-radius: 8px; overflow: hidden; }
+.mv-card-file, .mv-card-more { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px; border: 0;
+    background: var(--ed-bg); text-align: left; cursor: pointer; min-width: 0; }
+.mv-card-file + .mv-card-file, .mv-card-more { border-top: 1px solid var(--border2); }
+.mv-card-file:active, .mv-card-more:active, .mv-card-file:hover, .mv-card-more:hover { background: var(--bg-hover); }
+.mv-name { flex: none; max-width: 60%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--fg-strong); }
+.mv-card-file.st-modified .mv-name, .mv-card-file.st-changed .mv-name, .mv-card-file.st-renamed .mv-name { color: var(--modified); }
+.mv-card-file.st-added .mv-name, .mv-card-file.st-copied .mv-name { color: var(--added); }
+.mv-card-file.st-removed .mv-name { color: var(--fg-dim); text-decoration: line-through; }
+.mv-dir { flex: 1; min-width: 0; color: var(--fg-dim); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; }
+.mv-stat { flex: none; font-size: 12px; font-variant-numeric: tabular-nums; }
+.mv-add { color: var(--added); font-weight: 500; }
+.mv-del { color: var(--danger); font-weight: 500; }
+.mv-card-more { justify-content: center; color: var(--accent); font-size: 12.5px; min-height: 40px; }
+.mv-card-empty { padding: 12px; color: var(--fg-dim); }
+.mv-card-actions { display: flex; }
+.mv-card-actions .btn { flex: 1; justify-content: center; height: 44px; font-size: 14px; }
+
+/* jetdiff's layout while it loads: the tree and two editors with changed lines, or the card's rows */
+.mv-sk { position: absolute; inset: 0; display: grid; grid-template: 1fr / 240px 1fr 1fr; background: var(--ed-bg); overflow: hidden; }
+.mv-sk-tree { padding: 12px 10px; background: var(--bg); border-right: 1px solid var(--border); }
+.mv-sk-pane { padding: 34px 0 12px; }
+.mv-sk-pane + .mv-sk-pane { border-left: 1px solid var(--border); }
+.mv-sk-row { display: flex; align-items: center; height: 20px; padding: 0 12px; }
+.mv-sk-row.added { background: var(--sk-added); }
+.mv-sk-row.changed { background: var(--sk-changed); }
+.mv-sk-bar { display: block; height: 7px; border-radius: 4px; background: var(--sk-line); }
+.mv-sk-num { width: 14px; margin-right: 14px; opacity: .7; }
+.mv-sk::after { content: ""; position: absolute; inset: 0; pointer-events: none;
+    background: linear-gradient(100deg, transparent 30%, rgb(255 255 255 / 4%) 50%, transparent 70%) 0 0 / 300% 100%;
+    animation: mv-shimmer 1.6s linear infinite; }
+:root[data-theme="light"] .mv-sk::after { background-image: linear-gradient(100deg, transparent 30%, rgb(255 255 255 / 55%) 50%, transparent 70%); }
+@keyframes mv-shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
+@media (prefers-reduced-motion: reduce) { .mv-sk::after { animation: none; } }
+@media (max-width: 760px) { .mv-sk { grid-template-columns: 1fr; } .mv-sk-tree, .mv-sk-pane + .mv-sk-pane { display: none; } }
+.mv-sk-card { position: absolute; inset: 0; display: none; flex-direction: column; gap: 14px; padding: 16px 14px; background: var(--bg); overflow: hidden; }
+.mv-sk-card .mv-sk-row { height: 44px; border-top: 1px solid var(--border2); padding: 0 12px; background: var(--ed-bg); }
+.mv-sk-card .mv-sk-rows { border: 1px solid var(--border2); border-radius: 8px; overflow: hidden; }
+.mv-sk-card .mv-sk-rows .mv-sk-row:first-child { border-top: 0; }
+.mv[data-layout="card"] .mv-sk { display: none; }
+.mv[data-layout="card"] .mv-sk-card { display: flex; }
+.mv:not([data-state="waiting"]):not([data-state="loading"]) :is(.mv-sk, .mv-sk-card, .mv-status) { display: none; }
+.mv[data-state="waiting"] .mv-view, .mv[data-state="loading"] .mv-view { visibility: hidden; }
+.mv-status { position: absolute; z-index: 1; left: 50%; bottom: 18px; transform: translateX(-50%); max-width: calc(100% - 48px);
+    padding: 6px 12px; border-radius: 999px; background: var(--bg); color: var(--fg-dim); font-size: 12px; box-shadow: 0 1px 3px rgb(0 0 0 / 25%);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* what went wrong, with what to do */
+.mv-notice { position: absolute; inset: 0; z-index: 2; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 10px; padding: 24px; text-align: center; background: var(--bg); overflow: auto; }
+.mv-notice-icon { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: rgb(53 116 240 / 18%); color: var(--accent); }
+.mv-notice[data-kind="error"] .mv-notice-icon { background: rgb(219 92 92 / 16%); color: var(--danger); }
+.mv-notice h2 { margin: 4px 0 0; color: var(--fg-strong); font-size: 15px; font-weight: 600; line-height: 1.3; }
+.mv-notice p { margin: 0; max-width: 460px; color: var(--fg); overflow-wrap: anywhere; }
+.mv-notice .hint { color: var(--fg-dim); font-size: 12px; }
+.mv-notice-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 8px; }
+.mv-btn { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 14px; border-radius: 6px; border: 1px solid var(--border2);
+    background: var(--bg-hover); cursor: pointer; white-space: nowrap; }
+.mv-btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 500; }
+@media (pointer: coarse) { .mv-btn { height: 44px; } }

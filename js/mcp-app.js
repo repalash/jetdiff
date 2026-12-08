@@ -7,8 +7,8 @@
 // agent to read with the view's tools (js/mcp-tools.js) and commit itself. Nothing is saved or pushed from here; the Log,
 // the Timeline, sign-in and the offline app stay on jetdiff.com, which a button opens at the same place (for a link).
 //
-// Inline on a phone, the chat scrolls on a vertical swipe and caps the view's height, so the view is a card there: what
-// the link opened, its files, and the diff in full screen. Elsewhere it is the viewer itself.
+// Inline, the chat caps the view's height and scrolls past it (on a phone, on a vertical swipe), so the view is a card
+// there: what is open, its files, and the diff in full screen (or in the card's place, where the chat has no full screen).
 import {getFileContent, getRepo, getTreeFiles, GitHubError, loadChangeSet, paramsToTarget, resolveBranchSpec, setTransport, targetToParams} from './github.js'
 import {labelForTarget} from './targets.js'
 import {applyTheme, applyThemeCss, ensureLanguage, fullWidthSelection, HOVER, languageForPath, loadMonaco, themeById} from './editor.js'
@@ -397,7 +397,7 @@ class Viewer {
             state, stateLabel: STATE_LABELS[state] || '', kind: cs.branch ? 'branch' : this.target.type}
     }
 
-    // ---- the card (inline on a phone)
+    // ---- the card (inline)
 
     _card() {
         const cs = this.cs, $ = this.$

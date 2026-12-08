@@ -38,8 +38,10 @@ const HEADER_MISMATCH = -32020
 const UNSUPPORTED_VERSION = -32022
 
 export const TOOL = 'open_in_jetdiff'
-// the version in the name: a host that keeps a copy of the page asks for the new one after a release
-export const APP_URI = `ui://jetdiff/viewer-${pkg.version}.html`
+// the same from release to release: Claude keeps a user's "Always allow" for the tool as defined, its resourceUri
+// included (its page, mcp/app.html, is a bootstrap that stays the same too); older names, which hosts may still have in
+// a tools list they kept, read the same page
+export const APP_URI = 'ui://jetdiff/viewer.html'
 const APP_URIS = /^ui:\/\/jetdiff\/viewer(?:-[\w.-]+)?\.html$/
 // how long a host may keep the lists and the page (2026-07-28's caching hints): until the next release, give or take
 const TTL = 3600e3
@@ -196,7 +198,7 @@ export function openInJetdiff(args, origin) {
 }
 
 const VIEW_TOOLS = 'The user can edit the new side in the view. While it is open, it gives you tools (the host may ask the user to allow '
-    + 'them): jetdiff_get_edits returns their edits as a unified diff, empty for none; jetdiff_get_view what is shown and selected; '
+    + 'them): jetdiff_get_edits returns their edits as a unified diff (or says there are none); jetdiff_get_view what is shown and selected; '
     + 'jetdiff_show a file at a line. jetdiff saves and pushes nothing: apply the edits, commit and push yourself.'
 
 /**
@@ -441,13 +443,13 @@ async function call(method, params, ctx, modern) {
 }
 
 /**
- * The app's page, mcp/app.html, from the static assets (at /mcp/app: the asset server drops .html), with the version and
+ * The app's page, mcp/app.html, from the static assets (at /mcp/app: the asset server drops .html), with
  * this server's origin, where its modules, styles and libraries are.
  */
 async function appPage(env, url) {
     const res = await env.ASSETS.fetch(new Request(new URL('/mcp/app', url)))
     if (!res.ok) throw new Error(`mcp/app.html: ${res.status}`)
-    return (await res.text()).replace('JETDIFF_VERSION', pkg.version).replaceAll('JETDIFF_ORIGIN', url.origin)
+    return (await res.text()).replaceAll('JETDIFF_ORIGIN', url.origin)
 }
 
 function appResource() {

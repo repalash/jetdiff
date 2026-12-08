@@ -138,3 +138,17 @@ export async function callViewTool(page, name, args = {}) {
     const r = await askApp(page, 'tools/call', {name, arguments: args})
     return {text: r.result?.content?.map((c) => c.text).join('\n'), isError: !!r.result?.isError, error: r.error}
 }
+
+/**
+ * Waits until the view shows what the tool opened, and returns its Frame. Inline, that is the card: `open` presses Show
+ * the diff (the viewer full screen, or in the card's place in a chat without full screen) and waits for the viewer's file.
+ */
+export async function shown({app, view}, {open = true} = {}) {
+    await app.locator('#mv[data-state="ready"]').waitFor({timeout: 30000})
+    if (open && await app.locator('#mv').getAttribute('data-layout') === 'card') {
+        await app.locator('.mv-card-open').click()
+        await app.locator('.mv-ide:not([hidden]) .view.active').waitFor({timeout: 30000})
+    }
+    await app.locator('.mv-loading.on').waitFor({state: 'hidden'})
+    return view()
+}

@@ -1,6 +1,6 @@
 import crypto from 'node:crypto'
 import {test, expect} from './fixture.js'
-import {NO_LOCAL_NETWORK_CHECKS, openChat} from './mcp-host.js'
+import {NO_LOCAL_NETWORK_CHECKS, openChat, shown} from './mcp-host.js'
 import {CLIENT, FAKE_GITHUB, GITHUB_TOKEN, OLD_KEY, TEST_CLIENT_ID, TEST_CLIENTS, TEST_KEY, TEST_PORT, TEST_REDIRECT} from './oauth-env.js'
 import {oauth, seal, unseal} from '../worker/oauth.js'
 
@@ -312,10 +312,12 @@ test('signed in, the view opens a private repository through the server\'s GitHu
     const token = await seal(ENV, 'access', RESOURCE, {g: GITHUB_TOKEN, c: TEST_CLIENT_ID}, 60e3)
     const chat = await openChat(page, {url: 'https://github.com/secret/repo/pull/193'}, {token, capabilities: {serverTools: {}}})
     const {app} = chat
-    await expect(app.locator('#mv')).toHaveAttribute('data-state', 'ready', {timeout: 30000})
+    // the card lists the private repository's files, read through the server; Show the diff shows them
+    await shown(chat, {open: false})
+    await expect(app.locator('.mv-card-file')).toHaveCount(5)
+    await shown(chat)
     await expect(app.locator('#label')).toHaveText('repo')
     await expect(app.locator('.mv-tree .tr-file')).toHaveCount(5)
-    await expect(app.locator('.mv-loading')).not.toHaveClass(/\bon\b/)
     await expect(app.locator('.mv-diff-count')).toHaveText(/^\d+ differences$/)
 
     // signed out, the same link: GitHub (here, the browser's fixture) shows no such repository, and the view says to sign in

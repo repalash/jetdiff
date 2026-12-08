@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // What the site serves, written into dist/ by the build (build.mjs): the app's own files, the libraries copied as they
 // are from node_modules to vendor/<name>/<version>/, the service worker with its release, js/version.js with
-// package.json's version, js/theme-boot.js with the light themes, and the MCP App's page (mcp/app.html) with the
-// libraries' import map and fonts.
+// package.json's version, js/theme-boot.js with the light themes, and the MCP App's loader (mcp/boot.js) with the
+// libraries' paths.
 // `npm run vendor` writes the libraries' versions into index.html (the import map, the font stylesheets) and the import
 // map's hash into the Content Security Policy (worker/headers.js); run it after changing a library's version.
 import crypto from 'node:crypto'
@@ -15,8 +15,9 @@ const NODE_MODULES = path.join(ROOT, 'node_modules')
 const HEADERS_MODULE = path.join(ROOT, 'worker/headers.js')
 
 /**
- * The app's own files and folders, served as they are (sw.js is written: serviceWorker()); mcp/ is the MCP App's page,
- * which the Worker reads from the assets for the MCP server and does not serve itself (written: mcpApp()).
+ * The app's own files and folders, served as they are (sw.js is written: serviceWorker()); mcp/ is the MCP App's:
+ * its page (mcp/app.html), which the Worker reads from the assets for the MCP server and does not serve itself, and the
+ * files the page loads (mcp/boot.js is written: mcpBoot()).
  */
 export const FILES = [
     'index.html', '404.html', 'style.css', 'manifest.webmanifest', 'robots.txt', 'sitemap.xml', 'og.png',
@@ -192,22 +193,19 @@ function themeBoot() {
 }
 
 /**
- * mcp/app.html with the libraries: the import map and the font stylesheets at the server's origin, which the Worker
- * writes for JETDIFF_ORIGIN (the chat writes the page into a document of its own origin, so no URL there is relative).
+ * mcp/boot.js with the libraries: the import map's paths and the font stylesheets, relative to the site's root (the
+ * script makes them absolute from its own URL), which the MCP App's bootstrap (mcp/app.html) leaves out so that it stays
+ * the same from release to release.
  */
-function mcpApp() {
-    const at = (url) => url.replace(/^\.\//, 'JETDIFF_ORIGIN/')
-    const {imports} = vendor().importMap
-    const map = JSON.stringify({imports: Object.fromEntries(Object.entries(imports).map(([k, v]) => [k, at(v)]))}, null, 4).replace(/^/gm, '    ').trim()
-    const libraries = `<script type="importmap">\n    ${map}\n    </script>\n`
-        + vendor().stylesheets.map((s) => `<link rel="stylesheet" href="JETDIFF_ORIGIN/${s}">`).join('\n')
-    const page = fs.readFileSync(path.join(ROOT, 'mcp/app.html'), 'utf8')
-    if (!page.includes('<!-- JETDIFF_LIBRARIES -->')) throw new Error('mcp/app.html has no <!-- JETDIFF_LIBRARIES --> for the libraries')
-    return page.replace('<!-- JETDIFF_LIBRARIES -->', libraries)
+function mcpBoot() {
+    const libraries = {imports: vendor().importMap.imports, stylesheets: vendor().stylesheets}
+    const script = fs.readFileSync(path.join(ROOT, 'mcp/boot.js'), 'utf8')
+    if (!/^\s*var LIBRARIES = .*$/m.test(script)) throw new Error('mcp/boot.js has no var LIBRARIES line for the libraries')
+    return script.replace(/^(\s*)var LIBRARIES = .*$/m, `$1var LIBRARIES = ${JSON.stringify(libraries)}`)
 }
 
 /** The app's files the build writes in place of a copy: path -> their content. */
-export const WRITTEN = {'js/version.js': versionModule, 'js/theme-boot.js': themeBoot, 'mcp/app.html': mcpApp}
+export const WRITTEN = {'js/version.js': versionModule, 'js/theme-boot.js': themeBoot, 'mcp/boot.js': mcpBoot}
 
 const PAGES = {'./': 'index.html', './404': '404.html'}
 // a release's files as the site serves them

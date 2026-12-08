@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import {test, expect, PR} from './fixture.js'
-import {NO_LOCAL_NETWORK_CHECKS, askApp, callViewTool, openChat, received} from './mcp-host.js'
+import {NO_LOCAL_NETWORK_CHECKS, askApp, callViewTool, openChat, received, shown} from './mcp-host.js'
 import {fileDiff} from '../js/patch.js'
 
 // The MCP App as the agent's editor, in the tests' strict chat (tests/mcp-host.js): the agent's own change (files or a
@@ -23,12 +23,6 @@ const FILES = [
 const OLD = 'x\none\ntwo\nthree\ny\nkeep\nend\n'
 const NEW = 'x\nONE\nTWO\nTHREE\ny\nkeep\nadded\nend\n'
 
-/** Waits until the viewer shows; returns its Frame. */
-async function shown({app, view}) {
-    await expect(app.locator('#mv')).toHaveAttribute('data-state', 'ready', {timeout: 30000})
-    await expect(app.locator('.mv-loading')).not.toHaveClass(/\bon\b/)
-    return view()
-}
 
 // in the page: the editor in `sel` with a model, the side-by-side viewer's side or the unified view's new side (its second)
 const editorIn = (s) => window.monaco.editor.getEditors().filter((e) => e.getContainerDomNode().closest(s) && e.getModel()).at(-1)
@@ -202,11 +196,11 @@ test('a deleted file shows only its lines, as removed, and an added file only it
     }
 })
 
-test('the user\'s edits as a unified diff that git apply applies to the agent\'s files, Undo, and empty when there are none', async ({page}) => {
+test('the user\'s edits as a unified diff that git apply applies to the agent\'s files, Undo, and No edits when there are none', async ({page}) => {
     const chat = await openChat(page, {files: FILES, path: 'src/greet.js'})
     const frame = await shown(chat)
     const {app} = chat
-    expect((await callViewTool(page, 'jetdiff_get_edits')).text).toBe('')
+    expect((await callViewTool(page, 'jetdiff_get_edits')).text).toBe('No edits: the user has changed nothing in the view since you opened it or last updated it.')
     await expect(app.locator('.mv-undo')).toBeDisabled()
     await typeAt(page, frame, 2, '// the mark ends it\n')
     await expect(app.locator('.mv-undo')).toBeEnabled()
@@ -246,7 +240,7 @@ test('an arrow takes back one of the agent\'s changes: the edits say so, with th
     expect(gitApply({'a.txt': NEW}, diffOf(r.text))['a.txt']).toBe('x\nONE\nTWO\nTHREE\ny\nkeep\nend\n')
     await app.locator('.mv-undo').click()
     await expect(app.locator('.mv-diff-count')).toHaveText('2 differences')
-    expect((await callViewTool(page, 'jetdiff_get_edits')).text).toBe('')
+    expect((await callViewTool(page, 'jetdiff_get_edits')).text).toMatch(/^No edits: /)
 
     // in the unified view, the Revert arrow in the gutter
     await app.locator('.mv-uni-btn').click()
@@ -264,6 +258,9 @@ test('the view\'s tools: listed with titles, what the view shows and selects, a 
     const list = (await askApp(page, 'tools/list')).result.tools
     expect(list.map((t) => t.name)).toEqual(['jetdiff_get_view', 'jetdiff_get_edits', 'jetdiff_show', 'jetdiff_update'])
     expect(list.every((t) => t.title && t.description && t.inputSchema.type === 'object')).toBe(true)
+    // reading and showing are read-only; an update changes only what the view shows, for the user to review
+    expect(Object.fromEntries(list.map((t) => [t.name, t.annotations]))).toEqual({jetdiff_get_view: {readOnlyHint: true}, jetdiff_get_edits: {readOnlyHint: true},
+        jetdiff_show: {readOnlyHint: true}, jetdiff_update: {readOnlyHint: false, destructiveHint: false}})
     expect(await askApp(page, 'tools/call', {name: 'nope', arguments: {}})).toMatchObject({error: {code: -32602}})
     expect(await callViewTool(page, 'jetdiff_show', {path: 'src/greet.js', line: 0})).toMatchObject({isError: true, text: expect.stringContaining('line is a whole number')})
     expect(await callViewTool(page, 'jetdiff_show', {path: 'nope.js', line: 1})).toMatchObject({isError: true, text: expect.stringContaining('nope.js is not in the view')})
@@ -299,7 +296,7 @@ test('jetdiff_update: refused over edits the agent has not read; then the agent\
     await expect(app.locator('.mv-diff-count')).toHaveText('1 difference')
     expect(await sideText(frame, '.sbs-left')).toBe(mine)
     expect(await sideText(frame)).toBe(mine.replace('end\n', 'END\n'))
-    expect((await callViewTool(page, 'jetdiff_get_edits')).text).toBe('')
+    expect((await callViewTool(page, 'jetdiff_get_edits')).text).toMatch(/^No edits: /)
     // the user's next edit is against the agent's new version
     await typeAt(page, frame, 2, 'X')
     const next = await callViewTool(page, 'jetdiff_get_edits')
@@ -378,7 +375,7 @@ test('a GitHub link as before, and its view\'s tools: no jetdiff_update; the edi
 
 test('the agent\'s change on a phone: a card with its title and files; jetdiff_show picks the file it opens; full screen, unified and editable @phone', async ({page}) => {
     const chat = await openChat(page, {title: 'Greet with a mark', files: FILES}, {width: 390, maxHeight: 700, full: {width: 390, height: 700}, platform: 'mobile'})
-    await shown(chat)
+    await shown(chat, {open: false})
     const {app} = chat
     await expect(app.locator('#mv')).toHaveAttribute('data-layout', 'card')
     // the header is the change's title; the card has its details, without the title again
@@ -386,7 +383,7 @@ test('the agent\'s change on a phone: a card with its title and files; jetdiff_s
     await expect(app.locator('.mv-card-title')).toBeHidden()
     await expect(app.locator('.mv-card-meta')).toHaveText(/^3 files changed\+\d+ −\d+$/)
     await expect(app.locator('.mv-card-file')).toHaveCount(3)
-    expect((await callViewTool(page, 'jetdiff_show', {path: 'src/greet.js', line: 2})).text).toBe('The view is a card on the user\'s phone: it opens src/greet.js at line 2 when they open the diff.')
+    expect((await callViewTool(page, 'jetdiff_show', {path: 'src/greet.js', line: 2})).text).toBe('The view is a card in the conversation: it opens src/greet.js at line 2 when they open the diff.')
     await expect(app.locator('.mv-card-file').first()).toHaveAttribute('data-file', 'src/greet.js')
     await app.locator('.mv-card-open').click()
     await expect(app.locator('#mv')).toHaveAttribute('data-layout', 'full')
